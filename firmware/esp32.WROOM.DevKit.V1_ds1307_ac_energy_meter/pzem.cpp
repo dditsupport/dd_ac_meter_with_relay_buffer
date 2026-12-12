@@ -13,6 +13,46 @@ static uint8_t s_fail_streak = 0;
 static uint64_t s_low_v_start_us = 0;
 static bool s_low_v_active = false;
 
+// ---------- UART hygiene / recovery (see PZEM_REOPEN_* in config.h) ----------
+// Consecutive read() calls that returned false (no reply, bad CRC, or rejected
+// by the plausibility gate), and when Serial2 was last reopened (0 = never).
+static uint8_t  s_bad_streak     = 0;
+static uint32_t s_last_reopen_ms = 0;
+
+// Empty Serial2's receive buffer so the library's next reply starts on a frame
+// boundary. Capped so a line that keeps babbling can't hold the task here.
+static int drain_rx() {
+  int n = 0;
+  while (Serial2.available() > 0 && n < 256) {
+    Serial2.read();
+    ++n;
+  }
+  return n;
+}
+
+// Count one read() outcome; after PZEM_REOPEN_AFTER_FAILS bad ones in a row,
+// close and reopen the UART (rate-limited). The library holds a Stream* to the
+// same Serial2 object, so reopening it needs no new PZEM004Tv30.
+static void note_read_result(bool ok) {
+  if (ok) {
+    s_bad_streak = 0;
+    return;
+  }
+  if (s_bad_streak < 255) s_bad_streak++;
+  if (s_bad_streak < PZEM_REOPEN_AFTER_FAILS) return;
+  uint32_t now = millis();
+  if (s_last_reopen_ms != 0 && now - s_last_reopen_ms < PZEM_REOPEN_MIN_GAP_MS) return;
+  unsigned streak = s_bad_streak;
+  Serial2.end();
+  delay(20);
+  Serial2.begin(PZEM_BAUD, SERIAL_8N1, PIN_PZEM_RX, PIN_PZEM_TX);
+  int dropped = drain_rx();
+  LOG_PRINTF("[pzem] %u bad reads in a row: reopened Serial2 (dropped %d stray bytes)\n",
+             streak, dropped);
+  s_last_reopen_ms = now ? now : 1;
+  s_bad_streak = 0;
+}
+
 // ---------- Plausibility gate (see PZEM_* limits in config.h) ----------
 // Last ACCEPTED energy reading, for the rate-of-rise check, and a candidate
 // for a jump that has to repeat PZEM_JUMP_CONFIRM_READS times to be believed.
@@ -87,21 +127,38 @@ void begin() {
   s_pzem = new PZEM004Tv30(Serial2, PIN_PZEM_RX, PIN_PZEM_TX);
 }
 
+static bool read_once(PzemSample &out);
+
 bool read(PzemSample &out) {
   if (!s_pzem) return false;
+  bool ok = read_once(out);
+  note_read_result(ok);
+  return ok;
+}
+
+static bool read_once(PzemSample &out) {
   // Retry a missed Modbus transaction a couple times before failing. Each
   // s_pzem->voltage() call refreshes all registers in one transaction, so the
   // inter-try delay (longer than the library's value cache) makes the retry a
   // genuinely fresh read rather than the same cached NaN.
   for (int attempt = 0; attempt < PZEM_READ_ATTEMPTS; ++attempt) {
     if (attempt > 0) delay(PZEM_READ_RETRY_MS);
+    // voltage() is the call that sends the request (the other getters read
+    // its cached frame), so clear any stray bytes right before it.
+    drain_rx();
     float v = s_pzem->voltage();
     float i = s_pzem->current();
     float p = s_pzem->power();
     float e = s_pzem->energy();
     float pf = s_pzem->pf();
     float f = s_pzem->frequency();
-    if (isnan(v) || isnan(i) || isnan(p) || isnan(e) || isnan(pf) || isnan(f)) {
+    // NaN = the library's "no valid reply"; inf can come from a garbled frame.
+    // Either way nothing usable: retry like a missed transaction. (isnan()
+    // alone let an infinite frequency through whenever V < 50, since Hz is
+    // only range-checked with mains present, and the logged "inf" row could
+    // then not be parsed or uploaded.)
+    if (!isfinite(v) || !isfinite(i) || !isfinite(p) || !isfinite(e) ||
+        !isfinite(pf) || !isfinite(f)) {
       continue;
     }
     float e_wh = e * 1000.0f;  // library returns kWh
@@ -160,6 +217,7 @@ bool reset_energy() {
   // read, so retry it a few times before giving up.
   for (int attempt = 0; attempt < PZEM_READ_ATTEMPTS; ++attempt) {
     if (attempt > 0) delay(PZEM_READ_RETRY_MS);
+    drain_rx();   // same reply-alignment problem as read()
     if (s_pzem->resetEnergy()) return true;
   }
   return false;

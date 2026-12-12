@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also retargets the hardware to the
 // ESP32-C3 Super Mini (DS1307, no OLED). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.1.0"
+#define FW_VERSION              "2.1.1"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
