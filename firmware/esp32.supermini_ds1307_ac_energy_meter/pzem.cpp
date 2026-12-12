@@ -103,7 +103,13 @@ bool read(PzemSample &out) {
     float e = s_pzem->energy();
     float pf = s_pzem->pf();
     float f = s_pzem->frequency();
-    if (isnan(v) || isnan(i) || isnan(p) || isnan(e) || isnan(pf) || isnan(f)) {
+    // NaN = the library's "no valid reply"; inf can come from a garbled frame.
+    // Either way nothing usable: retry like a missed transaction. (isnan()
+    // alone let an infinite frequency through whenever V < 50, since Hz is
+    // only range-checked with mains present, and the logged "inf" row could
+    // then not be parsed or uploaded.)
+    if (!isfinite(v) || !isfinite(i) || !isfinite(p) || !isfinite(e) ||
+        !isfinite(pf) || !isfinite(f)) {
       continue;  // transaction missed — try again
     }
     float e_wh = e * 1000.0f;  // library returns kWh

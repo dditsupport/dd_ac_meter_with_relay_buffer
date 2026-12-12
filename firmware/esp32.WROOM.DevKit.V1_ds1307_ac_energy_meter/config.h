@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.3.1"
+#define FW_VERSION              "2.3.2"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
