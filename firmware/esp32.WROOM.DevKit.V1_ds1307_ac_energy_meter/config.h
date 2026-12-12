@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.3.0"
+#define FW_VERSION              "2.3.1"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -278,6 +278,19 @@
 // repeat it (within 1 kWh): a genuine PZEM swap to a used meter repeats,
 // garbage does not. Drops are always accepted (Reset PZEM / swap / rollover).
 #define PZEM_JUMP_CONFIRM_READS 5
+
+// ---------- PZEM UART recovery ----------
+// The PZEM004Tv30 library sends a request and takes the next 25 bytes it
+// receives as the reply, WITHOUT clearing the UART receive buffer first. One
+// stray byte (inverter switching noise at sunrise/sunset) shifts every later
+// reply by a byte, so every CRC fails — field units lost readings for hours,
+// still online and with the PZEM still counting, until the nightly reboot. The
+// rare shifted frame that did pass the CRC was garbage (6,170 V / 99,999 A /
+// "inf" rows). pzem::read() therefore empties the receive buffer before every
+// request, and after this many failed OR implausible reads in a row it also
+// closes and reopens Serial2 — at most once per PZEM_REOPEN_MIN_GAP_MS.
+#define PZEM_REOPEN_AFTER_FAILS 10
+#define PZEM_REOPEN_MIN_GAP_MS  60000     // at most one reopen a minute
 
 // ---------- Boot-loop guard ----------
 #define BOOTLOOP_WINDOW_SEC     60
