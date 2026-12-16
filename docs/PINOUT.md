@@ -134,6 +134,9 @@ Applies to `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/`,
 **FW 2.2.0 and later**, on the grouped-module PCB
 (`hardware/esp32_module_grouped*.dip`). Never use GPIO 6..11 (SPI flash).
 
+Full circuit with every resistor and capacitor (recommended value and
+acceptable min–max): [`schematic_wroom.svg`](schematic_wroom.svg).
+
 > **Silkscreen error on this PCB:** the labels **32** and **35** are swapped.
 > The pad printed **"35"** (pad 13) is really **GPIO32**, and the pad printed
 > **"32"** (pad 12) is really **GPIO35**, which is input-only. Never route an
