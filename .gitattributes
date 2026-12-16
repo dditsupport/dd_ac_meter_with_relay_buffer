@@ -4,3 +4,5 @@
 # The dimensioned outline drawing. Git already classifies a PDF as binary; this
 # just says so alongside the design files it documents.
 *.pdf binary
+# Spreadsheets (e.g. docs/rc_list_wroom.xlsx) are zip archives: binary too.
+*.xlsx binary

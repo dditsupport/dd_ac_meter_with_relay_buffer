@@ -136,6 +136,8 @@ Applies to `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/`,
 
 Full circuit with every resistor and capacitor (recommended value and
 acceptable min–max): [`schematic_wroom.svg`](schematic_wroom.svg).
+The same parts as a list: [`rc_list_wroom.xlsx`](rc_list_wroom.xlsx) (Excel) and
+[`rc_list_wroom.pdf`](rc_list_wroom.pdf) (printable).
 
 > **Silkscreen error on this PCB:** the labels **32** and **35** are swapped.
 > The pad printed **"35"** (pad 13) is really **GPIO32**, and the pad printed
