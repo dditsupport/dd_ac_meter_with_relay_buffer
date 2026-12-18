@@ -135,7 +135,8 @@ Applies to `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/`,
 (`hardware/esp32_module_grouped*.dip`). Never use GPIO 6..11 (SPI flash).
 
 Full circuit with every resistor and capacitor (recommended value and
-acceptable min–max): [`schematic_wroom.svg`](schematic_wroom.svg).
+acceptable min–max): [`schematic_wroom.svg`](schematic_wroom.svg), or for printing
+[`schematic_wroom.pdf`](schematic_wroom.pdf) (A4 landscape: overview + 4 enlarged sections).
 The same parts as a list: [`rc_list_wroom.xlsx`](rc_list_wroom.xlsx) (Excel) and
 [`rc_list_wroom.pdf`](rc_list_wroom.pdf) (printable).
 
