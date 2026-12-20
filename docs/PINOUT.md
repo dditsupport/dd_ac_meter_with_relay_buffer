@@ -155,7 +155,7 @@ The same parts as a list: [`rc_list_wroom.xlsx`](rc_list_wroom.xlsx) (Excel) and
 | SCL | GPIO32 | 13 | **35** (mislabelled) | |
 | **CR2032 coin-cell sense** | GPIO34 | 11 | 34 | input-only ADC1_CH6; via a ½ divider (~1.5 V at the pin), `COINCELL_DIVIDER_RATIO 2.0` |
 | **Status LED (external)** | GPIO33 | 14 | 33 | GPIO33 → resistor (~330 Ω) → LED → GND, active-high |
-| **AC-cutoff relay** (PC817 input) | GPIO25 | 15 | 25 | active-low: LOW = energize = cut AC; no pull or pulse at boot |
+| **AC-cutoff relay** (PC817 input) | GPIO25 | 15 | 25 | GPIO25 → 330 Ω → PC817 anode, cathode → GND, 12 kΩ GPIO25 → GND. Active-high: HIGH = energize = cut AC (`RELAY_ACTIVE_HIGH 1`); held off at boot by the pull-down |
 | BOOT button | GPIO0 | — | on-board | strapping pin, read only after boot |
 
 Older boards use different pins and are not compatible with FW 2.2.0 — keep

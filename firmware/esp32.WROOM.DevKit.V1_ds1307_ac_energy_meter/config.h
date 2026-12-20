@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.3.2"
+#define FW_VERSION              "2.4.0"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -469,20 +469,24 @@
 // AC has power; to CUT the AC we ENERGIZE it (opening the NC contact). So
 // "energize" == "cut AC", and a dead controller leaves the AC powered.
 // Drive a contactor rated for the compressor's inrush (1.5-2 ton LRA), not a
-// bare PCB relay. The relay is driven through a PC817 optocoupler (inverted
-// input / active-low): the pin idles HIGH to keep the relay DE-ENERGIZED
-// (AC on) and is driven LOW to ENERGIZE the coil (cut AC), so RELAY_ACTIVE_HIGH
-// is 0. Set it to 1 for a board whose coil drives on a HIGH input.
+// bare PCB relay. Driver on this board (FW 2.4.0+): GPIO25 -> 330 R -> PC817
+// LED anode, cathode -> GND (the pin SOURCES the LED current), with a 12 k
+// pull-down from GPIO25 to GND; the PC817's transistor switches the AO3400
+// gate, which drives the 5 V coil. So pin HIGH = LED on = relay ENERGIZED =
+// AC cut, pin LOW = relay de-energized = AC on, and RELAY_ACTIVE_HIGH is 1.
+// (Set it to 0 only for a board that sinks the LED: 3.3 V -> R -> LED -> pin.)
 //
 // The AC-allowed "open hours" schedule + the two knobs below are pushed by the
 // server per device (relay_schedule / relay_compressor_watts / relay_grace_min)
 // and cached in NVS so cutoff keeps working through a Wi-Fi outage. The values
 // here are only defaults until the server pushes real ones.
-// GPIO25: not a strapping pin, no pull and no output during boot, so the relay
-// stays de-energized (AC on) until relay::begin() takes the pin. (Its DAC is
+// GPIO25: not a strapping pin and drives nothing during boot; the 12 k
+// pull-down holds the PC817 LED off, so the relay stays de-energized (AC on)
+// until relay::begin() takes the pin. pinMode(OUTPUT) starts LOW, which is
+// already "off" with this wiring, so there is no glitch either. (Its DAC is
 // never enabled by this firmware.)
 #define PIN_RELAY               25
-#define RELAY_ACTIVE_HIGH       0
+#define RELAY_ACTIVE_HIGH       1
 
 // Compressor "is-running" watt threshold: below it the compressor is off, so
 // cutting is safe. While wattage stays at/above it the cut is deferred (waiting
