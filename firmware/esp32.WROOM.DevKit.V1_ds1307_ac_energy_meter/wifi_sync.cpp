@@ -769,8 +769,7 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
   static StaticJsonDocument<384> rfilter;
   if (rfilter.isNull()) {
     for (const char *k : {"ok", "acked_up_to_seq", "server_time", "log_interval_sec",
-        "nightly_reboot_enable", "nightly_reboot_start_hour", "nightly_reboot_end_hour",
-        "radio_rest_interval_sec", "radio_rest_duration_sec"}) {
+        "nightly_reboot_enable", "nightly_reboot_start_hour", "nightly_reboot_end_hour"}) {
       rfilter[k] = true;
     }
     rfilter["relay_channels"] = true;
@@ -818,18 +817,6 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
     } else {
       LOG_PRINTF("[wifi] nightly reboot %02u:00-%02u:00 invalid, ignored\n",
                     (unsigned)sh, (unsigned)eh);
-    }
-  }
-  if (rdoc.containsKey("radio_rest_interval_sec") ||
-      rdoc.containsKey("radio_rest_duration_sec")) {
-    uint32_t ri = rdoc["radio_rest_interval_sec"] | storage::radio_rest_interval_sec();
-    uint32_t rd = rdoc["radio_rest_duration_sec"] | storage::radio_rest_duration_sec();
-    if (storage::set_radio_rest(ri, rd)) {
-      LOG_PRINTF("[wifi] radio rest from server: every %u s for %u s\n",
-                    (unsigned)ri, (unsigned)rd);
-    } else {
-      LOG_PRINTF("[wifi] radio rest %u/%u s invalid, ignored\n",
-                    (unsigned)ri, (unsigned)rd);
     }
   }
 

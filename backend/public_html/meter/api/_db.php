@@ -115,8 +115,8 @@ function gen_ble_pin(): string {
  * device" and the fleet default below applies.
  *
  * The firmware re-validates everything it receives (storage::set_nightly_reboot
- * and set_radio_rest reject rather than clamp, keeping the previous value), so
- * these are the fleet policy, not a trusted control channel.
+ * rejects rather than clamps, keeping the previous value), so these are the
+ * fleet policy, not a trusted control channel.
  *
  * Each is overridable from secrets.php.
  */
@@ -126,13 +126,6 @@ function gen_ble_pin(): string {
 if (!defined('DEFAULT_NIGHTLY_REBOOT_ENABLE'))     define('DEFAULT_NIGHTLY_REBOOT_ENABLE', 1);
 if (!defined('DEFAULT_NIGHTLY_REBOOT_START_HOUR')) define('DEFAULT_NIGHTLY_REBOOT_START_HOUR', 4);
 if (!defined('DEFAULT_NIGHTLY_REBOOT_END_HOUR'))   define('DEFAULT_NIGHTLY_REBOOT_END_HOUR', 5);
-// Periodic radio rest. 0 = periodic timer OFF, which is the intended state:
-// the stuck-Wi-Fi watchdog still forces a rest on demand, and that path fires
-// only when a device is demonstrably associated-but-not-posting rather than
-// taking the radio off-air on a schedule. Give this a non-zero interval only if
-// field logs show stale associations the on-demand path is missing.
-if (!defined('DEFAULT_RADIO_REST_INTERVAL_SEC'))   define('DEFAULT_RADIO_REST_INTERVAL_SEC', 0);
-if (!defined('DEFAULT_RADIO_REST_DURATION_SEC'))   define('DEFAULT_RADIO_REST_DURATION_SEC', 45);
 
 /** Bounds accepted for a maintenance value, server-side. Mirrors the firmware's
  *  own validation so the admin UI rejects a bad value before it is stored,
@@ -142,11 +135,6 @@ function maintenance_value_ok(string $key, int $v): bool {
         'nightly_reboot_enable'     => $v === 0 || $v === 1,
         'nightly_reboot_start_hour' => $v >= 0 && $v <= 23,
         'nightly_reboot_end_hour'   => $v >= 1 && $v <= 24,
-        // 0 disables the periodic timer; otherwise at least 10 min, so a
-        // mistyped value cannot put a device off-air on a loop.
-        'radio_rest_interval_sec'   => $v === 0 || ($v >= 600 && $v <= 86400),
-        // Kept well under the stuck-Wi-Fi and stuck-BLE watchdogs.
-        'radio_rest_duration_sec'   => $v >= 5 && $v <= 60,
         default                     => false,
     };
 }
@@ -165,8 +153,6 @@ function device_maintenance_config(PDO $pdo, string $device_id): array {
         'nightly_reboot_enable'     => DEFAULT_NIGHTLY_REBOOT_ENABLE,
         'nightly_reboot_start_hour' => DEFAULT_NIGHTLY_REBOOT_START_HOUR,
         'nightly_reboot_end_hour'   => DEFAULT_NIGHTLY_REBOOT_END_HOUR,
-        'radio_rest_interval_sec'   => DEFAULT_RADIO_REST_INTERVAL_SEC,
-        'radio_rest_duration_sec'   => DEFAULT_RADIO_REST_DURATION_SEC,
     ];
     try {
         $st = $pdo->prepare(

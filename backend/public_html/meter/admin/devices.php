@@ -21,8 +21,7 @@ $opt_coin   = ', m.coincell_mv';
 $opt_pin    = ', d.ble_pin';
 $opt_counts = ', m.channel_count, m.relay_count';
 $opt_maint  = ', m.nightly_reboot_enable, m.nightly_reboot_start_hour,
-                 m.nightly_reboot_end_hour, m.radio_rest_interval_sec,
-                 m.radio_rest_duration_sec';
+                 m.nightly_reboot_end_hour';
 // NOTE: relay schedules are keyed (device_id, channel) since migration 011, so
 // ed_device_relay_schedule must NOT be joined here — a 3-relay device would
 // otherwise return three rows and appear three times in this list. The
@@ -202,16 +201,6 @@ $locations = $pdo->query(
                 <span class="dash">–</span>
                 <input class="nrb-eh" type="number" min="1" max="24" step="1" placeholder="5"
                        value="<?= isset($d['nightly_reboot_end_hour']) && $d['nightly_reboot_end_hour'] !== null ? (int)$d['nightly_reboot_end_hour'] : '' ?>">
-              </span></label>
-            <label class="field f-maint"><span class="lbl">Radio rest (s)</span>
-              <span class="iwrap">
-                <input class="rr-int" type="number" min="0" max="86400" step="1" placeholder="0"
-                       title="Interval between periodic rests. 0 = periodic timer off; the stuck-Wi-Fi watchdog still forces one on demand. Otherwise 600-86400."
-                       value="<?= isset($d['radio_rest_interval_sec']) && $d['radio_rest_interval_sec'] !== null ? (int)$d['radio_rest_interval_sec'] : '' ?>">
-                <span class="dash">/</span>
-                <input class="rr-dur" type="number" min="5" max="60" step="1" placeholder="45"
-                       title="Seconds fully off-air per rest (5-60)."
-                       value="<?= isset($d['radio_rest_duration_sec']) && $d['radio_rest_duration_sec'] !== null ? (int)$d['radio_rest_duration_sec'] : '' ?>">
                 <button class="set-maint">Set</button>
               </span></label>
             <span class="dev-meta">Sync: <b><?= h((string)($d['last_sync_at'] ?? '—')) ?></b></span>
@@ -447,8 +436,6 @@ document.querySelectorAll('button.set-maint').forEach(btn => btn.addEventListene
     nightly_reboot_enable:     tr.querySelector('.nrb-en').value,
     nightly_reboot_start_hour: tr.querySelector('.nrb-sh').value,
     nightly_reboot_end_hour:   tr.querySelector('.nrb-eh').value,
-    radio_rest_interval_sec:   tr.querySelector('.rr-int').value,
-    radio_rest_duration_sec:   tr.querySelector('.rr-dur').value,
   });
   alert(r.ok ? 'Saved. Takes effect on the device\'s next sync.' : 'Error: ' + r.error);
 }));

@@ -124,8 +124,8 @@ CREATE TABLE IF NOT EXISTS ed_device_meta (
   nightly_reboot_enable     TINYINT(1)       NULL,
   nightly_reboot_start_hour TINYINT UNSIGNED NULL,
   nightly_reboot_end_hour   TINYINT UNSIGNED NULL,
-  -- Periodic radio rest. interval 0 = periodic timer off (the on-demand
-  -- reassociation the stuck-Wi-Fi watchdog performs is unaffected).
+  -- No longer used: the timed radio rest was removed. Kept so existing
+  -- databases need no migration.
   radio_rest_interval_sec   INT UNSIGNED     NULL,
   radio_rest_duration_sec   SMALLINT UNSIGNED NULL,
   FOREIGN KEY (device_id) REFERENCES ed_energy_devices(device_id) ON DELETE CASCADE

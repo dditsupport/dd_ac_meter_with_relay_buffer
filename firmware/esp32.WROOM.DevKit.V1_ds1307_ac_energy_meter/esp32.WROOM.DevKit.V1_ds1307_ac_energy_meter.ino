@@ -438,8 +438,6 @@ static void connectivity_task(void *) {
   uint32_t last_since_post  = UINT32_MAX;
   bool     stuck_rest_tried = false;
   bool     force_radio_rest = false;
-  // Timestamp of the last radio rest, periodic or forced.
-  uint64_t last_radio_rest_us = time_source::monotonic_us();
 
   for (;;) {
     esp_task_wdt_reset();
@@ -513,28 +511,18 @@ static void connectivity_task(void *) {
     // try_connect_known()'s WL_CONNECTED fast path would otherwise reuse
     // indefinitely, without paying for a reboot. See config.h for the why.
     {
-      // The rest MECHANISM always runs: the stuck-Wi-Fi escalation below drives
-      // it through force_radio_rest, and that is the path that earns its keep.
-      // Only the blind periodic SCHEDULE is optional, so a server-pushed
-      // interval of 0 retires the timer WITHOUT disabling on-demand
-      // reassociation.
-      uint32_t rest_interval = storage::radio_rest_interval_sec();
-      bool periodic_rest_due =
-          rest_interval > 0 &&
-          (time_source::monotonic_us() - last_radio_rest_us) >=
-              (uint64_t)rest_interval * 1000000ULL;
       // Defer past the deadline while a phone is connected rather than cutting
       // the session off; the rest happens as soon as it disconnects.
       // Only ever rest a radio that is allowed to be on. radio_on() ends with
-      // WiFi.mode(WIFI_STA), so without this a server-pushed rest interval would
+      // WiFi.mode(WIFI_STA), so without this a forced rest would
       // bring Wi-Fi up during the C3's BLE-only config window, or in boot-loop
       // BLE-only mode — defeating the handoff this build exists to enforce and
       // putting both radios on the air together, which is the coexistence crash
       // it is there to avoid.
-      if (wifi_allowed && (periodic_rest_due || force_radio_rest) &&
+      if (wifi_allowed && force_radio_rest &&
           (ble_off || !ble_service::is_connected())) {
         force_radio_rest = false;
-        uint32_t rest_dur = storage::radio_rest_duration_sec();
+        const uint32_t rest_dur = STUCK_WIFI_OFF_SEC;
         LOG_PRINTF("[health] radio rest: off-air for %u s\n", (unsigned)rest_dur);
         // Only touch BLE while it is still up. After the config-window handoff
         // (ble_off) the controller is shut down and these would be meaningless.
@@ -553,7 +541,6 @@ static void connectivity_task(void *) {
         if (!ble_off) ble_service::resume_advertising();
         LOG_PRINTLN("[health] radio rest over — reassociating");
 
-        last_radio_rest_us = time_source::monotonic_us();
         // Don't wait out the rest of the normal WIFI_SCAN_INTERVAL_SEC tick;
         // prove the new association immediately.
         wifi_sync::request_immediate_sync();

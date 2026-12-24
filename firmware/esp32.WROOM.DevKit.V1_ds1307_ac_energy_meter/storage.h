@@ -90,11 +90,6 @@ uint8_t  nightly_reboot_start_hour();
 uint8_t  nightly_reboot_end_hour();
 bool     set_nightly_reboot(bool enabled, uint8_t start_hour, uint8_t end_hour);
 
-// interval 0 = periodic rest disabled (on-demand reassociation still works).
-uint32_t radio_rest_interval_sec();
-uint32_t radio_rest_duration_sec();
-bool     set_radio_rest(uint32_t interval_sec, uint32_t duration_sec);
-
 // Backend host (scheme + host + optional port, e.g. "https://ac.aromen.biz").
 // Empty string means "use INGEST_HOST_DEFAULT compiled into config.h".
 // Updated at runtime via BLE (Server Config characteristic).

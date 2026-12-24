@@ -4,7 +4,7 @@
 //   action=bind           -> assign owner_user_id to a device (or null to unbind)
 //   action=rename         -> set friendly_name / location / capacity_kw / notes
 //   action=set_interval   -> override ed_device_meta.log_interval_sec (0 = use default)
-//   action=set_maintenance-> override the nightly-reboot window and radio rest
+//   action=set_maintenance-> override the nightly-reboot window
 //                            (blank field = clear the override, use the fleet default)
 //   action=regen_pin      -> generate a new random BLE access PIN, returns it
 //   action=set_pin        -> set a specific BLE access PIN (6 digits), returns it
@@ -87,7 +87,7 @@ case 'set_interval':
     json_response(200, ['ok' => true]);
 
 case 'set_maintenance':
-    // Nightly reboot window + periodic radio rest, pushed on the device's next
+    // Nightly reboot window, pushed on the device's next
     // ingest response. Every field is optional: an EMPTY string clears the
     // override so the device falls back to the fleet default in api/_db.php,
     // which is what "blank means don't manage this device" means in the UI.
@@ -97,8 +97,7 @@ case 'set_maintenance':
     $device_id = (string)($_POST['device_id'] ?? '');
     if ($device_id === '') json_response(400, ['ok' => false, 'error' => 'bad_input']);
 
-    $fields = ['nightly_reboot_enable', 'nightly_reboot_start_hour', 'nightly_reboot_end_hour',
-               'radio_rest_interval_sec', 'radio_rest_duration_sec'];
+    $fields = ['nightly_reboot_enable', 'nightly_reboot_start_hour', 'nightly_reboot_end_hour'];
     $set = [];
     $vals = [];
     foreach ($fields as $f) {

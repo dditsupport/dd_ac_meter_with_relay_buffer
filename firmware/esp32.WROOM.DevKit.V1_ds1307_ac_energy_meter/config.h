@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.5.0"
+#define FW_VERSION              "2.5.1"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -360,34 +360,18 @@
 // Compile-time only: an internal safety rail, not an ops knob.
 #define NIGHTLY_REBOOT_MIN_UPTIME_SEC 600   // don't reboot a device that just booted
 
-// ---------- Periodic radio rest ----------
-// Every storage::radio_rest_interval_sec() the connectivity task takes the radio
-// off-air for radio_rest_duration_sec(): the STA is disassociated and the Wi-Fi
-// PHY powered down, and BLE advertising stopped. Both then come back and a sync
-// runs immediately on the fresh link.
+// ---------- Stuck-Wi-Fi reassociation ----------
+// How long the radios stay off when STUCK_WIFI_REASSOC_SEC trips. The STA is
+// dropped, the Wi-Fi PHY powered down and BLE advertising stopped; both then
+// come back and a sync runs at once on the fresh link.
 //
-// Why: try_connect_known() reuses an existing association whenever
-// WiFi.status() reports WL_CONNECTED, and run_cycle() only tears the link down
-// when that function fails. So if the STA is left holding a STALE association
-// after the AP restarts — routine with a phone hotspot: screen off, band
-// switch, DHCP renewal, a carrier blip — every POST fails at DNS/TCP while the
-// driver still reports "connected", and nothing forces a reassociation.
+// Why: try_connect_known() reuses the link while WiFi.status() says connected,
+// so a STALE association (router restarted, DHCP renewal, a carrier blip) makes
+// every POST fail with nothing to force a reconnect. Readings keep being logged
+// meanwhile, and it waits while a phone is connected over BLE.
 //
-// No data is lost across a rest: the sampling task keeps writing rows to
-// LittleFS throughout and they ship on the cycle that follows. The rest is
-// deferred while a phone is connected over BLE, so a provisioning session is
-// never cut off mid-way.
-//
-// An interval of 0 (the default) retires the PERIODIC TIMER ONLY; the rest
-// MECHANISM stays compiled and the stuck-Wi-Fi escalation above still forces one
-// on demand, which is the path that earns its keep — it reassociates only when
-// the device is demonstrably associated-but-not-posting, instead of going
-// off-air on a schedule on the chance something is wrong. Give this a non-zero
-// interval only if field logs show stale associations the on-demand path misses.
-// Both are server-pushable (radio_rest_interval_sec / radio_rest_duration_sec)
-// and cached in NVS; these defaults apply only until the server first speaks.
-#define RADIO_REST_INTERVAL_SEC_DEFAULT 0    // periodic rest off; on-demand still active
-#define RADIO_REST_DURATION_SEC_DEFAULT 45   // seconds fully off-air (<= 60)
+// There is no timed rest any more: the nightly reboot covers routine clean-up.
+#define STUCK_WIFI_OFF_SEC      45
 
 // ---------- Pin map (ESP32 DevKit V1) ----------
 // PIN RULE: use only the pins broken out on the LEFT and RIGHT headers. Never

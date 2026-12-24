@@ -59,7 +59,7 @@ uint32_t consecutive_low_heap_cycles();
 // time — no AP in range — is never mistaken for a wedged radio.
 bool is_associated();
 
-// Radio rest (see RADIO_REST_* in config.h). radio_off() disassociates the STA
+// Radio rest (see STUCK_WIFI_OFF_SEC in config.h). radio_off() disassociates the STA
 // and powers the Wi-Fi PHY down; radio_on() brings the interface back up in STA
 // mode. Because the STA returns unassociated, the next try_connect_known()
 // takes the full scan + WiFi.begin() path instead of the WL_CONNECTED fast
