@@ -19,6 +19,13 @@ static bool s_low_v_active = false;
 static uint8_t  s_bad_streak     = 0;
 static uint32_t s_last_reopen_ms = 0;
 
+// Since boot. Written only by the sampling task, read by the connectivity task;
+// 32-bit loads and stores are atomic on the ESP32.
+static volatile uint32_t s_cnt_fails   = 0;
+static volatile uint32_t s_cnt_rejects = 0;
+static volatile uint32_t s_cnt_reopens = 0;
+Counters counters() { return { s_cnt_fails, s_cnt_rejects, s_cnt_reopens }; }
+
 // Empty Serial2's receive buffer so the library's next reply starts on a frame
 // boundary. Capped so a line that keeps babbling can't hold the task here.
 static int drain_rx() {
@@ -38,6 +45,7 @@ static void note_read_result(bool ok) {
     s_bad_streak = 0;
     return;
   }
+  s_cnt_fails = s_cnt_fails + 1;
   if (s_bad_streak < 255) s_bad_streak++;
   if (s_bad_streak < PZEM_REOPEN_AFTER_FAILS) return;
   uint32_t now = millis();
@@ -47,6 +55,7 @@ static void note_read_result(bool ok) {
   delay(20);
   Serial2.begin(PZEM_BAUD, SERIAL_8N1, PIN_PZEM_RX, PIN_PZEM_TX);
   int dropped = drain_rx();
+  s_cnt_reopens = s_cnt_reopens + 1;
   LOG_PRINTF("[pzem] %u bad reads in a row: reopened Serial2 (dropped %d stray bytes)\n",
              streak, dropped);
   s_last_reopen_ms = now ? now : 1;
@@ -67,6 +76,7 @@ static uint32_t s_reject_suppressed = 0;
 
 static void log_reject(const char *why, float v, float i, float p, float e_wh,
                        float pf, float f) {
+  s_cnt_rejects = s_cnt_rejects + 1;
   uint32_t now = millis();
   if (s_reject_logged_ms != 0 && now - s_reject_logged_ms < 60000UL) {
     s_reject_suppressed++;

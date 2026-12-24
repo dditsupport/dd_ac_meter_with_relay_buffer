@@ -435,6 +435,16 @@ if ($skipped) {
 }
 log_ingest($device_id, count($readings), $inserted, 'ok', $skip_note);
 
+// Optional diagnostics (WROOM firmware 2.5.0+). After the commit and guarded, so
+// neither a bad value nor a DB without migration 016 can cost a reading.
+if (is_array($body['diag'] ?? null)) {
+    try {
+        store_device_diag($pdo, $device_id, $current_bid, $current_up, $fw_version, $wifi_rssi, $body['diag']);
+    } catch (Throwable $e) {
+        // ed_device_diag_log not present yet — ignore.
+    }
+}
+
 // Effective log_interval_sec: device override -> global default -> 0 (= omit field)
 $st = $pdo->prepare('SELECT log_interval_sec FROM ed_device_meta WHERE device_id = ?');
 $st->execute([$device_id]);

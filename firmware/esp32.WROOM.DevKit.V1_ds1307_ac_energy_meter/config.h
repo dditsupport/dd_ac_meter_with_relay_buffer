@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.4.0"
+#define FW_VERSION              "2.5.0"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -33,8 +33,12 @@
 // list is empty. Useful when you don't yet have the companion app running and
 // just want to bring the device online for testing. Leave both empty to force
 // BLE-only provisioning (the production flow).
-#define WIFI_SSID               "TP-Link_Second_Floor"
-#define WIFI_PASSWORD           "1234567890"
+//
+// EMPTY on purpose: the same firmware goes to every site, and each device gets
+// its site's Wi-Fi from the Android app (docs/PROVISIONING.md). A name here
+// would only make new devices keep trying a network that is not there.
+#define WIFI_SSID               ""
+#define WIFI_PASSWORD           ""
 
 // ---------- Timing ----------
 // LOG_INTERVAL_SEC_DEFAULT is the cadence used when the server has not (yet)

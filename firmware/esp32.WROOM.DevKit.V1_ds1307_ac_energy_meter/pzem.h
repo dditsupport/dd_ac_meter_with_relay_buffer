@@ -24,4 +24,12 @@ bool reset_energy();
 void request_reset();
 bool consume_reset_request();
 
+// Fault counters since boot, sent with every upload for remote diagnosis.
+struct Counters {
+  uint32_t fails;     // samples that gave no usable reading (after retries)
+  uint32_t rejects;   // replies rejected as physically impossible
+  uint32_t reopens;   // times Serial2 was closed and reopened
+};
+Counters counters();
+
 }  // namespace pzem

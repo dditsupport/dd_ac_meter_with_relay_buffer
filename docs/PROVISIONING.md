@@ -116,6 +116,35 @@ The list is capped at `MAX_SCAN_RESULTS = 12` strongest networks.
 | `saved` | credential just written (will transition to `connecting` next) |
 | `error` | with a `detail` field, e.g. `empty ssid`, `bad json`, `save failed` |
 
+### Setting up many sites
+
+Every WROOM device gets the **same firmware**. `WIFI_SSID` in `config.h` is
+empty on purpose: each device is given its own site's Wi-Fi from the Android app.
+
+At each site:
+
+1. Power on the device.
+2. In the app, sign in on the Cloud tab, then find the device by Bluetooth and
+   open it (a new device has the default PIN).
+3. **Configure Wi-Fi** → scan → pick the site's network → type the password →
+   wait for **Connected**.
+4. Register the device with the site's name.
+5. Check on the dashboard that readings arrive.
+
+To change the Wi-Fi later, repeat step 3; the new network replaces the old one.
+A device that already saved a network keeps it until then, even after flashing.
+
+### Troubleshooting a remote device
+
+WROOM firmware 2.5.0 and later sends a short health report with every upload.
+Open **Admin → Devices → diagnostics** to see why the device last restarted, its
+free memory, Wi-Fi, upload and PZEM failure counts, and the RTC (DS1307) status.
+Reports are kept for 90 days. The server needs
+`backend/migrations/016_device_diag_log.sql`.
+
+A device with no internet cannot report; it sends its current state once it is
+back online.
+
 ## 5. Wall-clock time sources
 
 The firmware accepts time from four sources, in priority order:

@@ -18,7 +18,8 @@ bool available();
 // available.
 time_t read_epoch();
 
-// Write a Unix epoch (UTC) into the DS1307. Returns true on success.
+// Write a Unix epoch (UTC) into the DS1307. Returns true on success, false if
+// the chip does not answer.
 // Clears the CH (clock-halt) bit so the oscillator runs and future reads
 // are considered valid.
 bool write_epoch(time_t epoch);
@@ -27,5 +28,17 @@ bool write_epoch(time_t epoch);
 // set after a power loss). Useful at boot to decide whether to trust
 // read_epoch().
 bool lost_power();
+
+// Live health check for remote diagnosis:
+//   "ok"         answers, clock running, time sensible
+//   "not_found"  no answer on I2C (wiring, 5 V, or the pull-ups)
+//   "stopped"    answers but its clock is not running
+//   "bad_time"   running but the time is wrong
+const char *status();
+
+// True if the clock was found stopped at THIS boot, i.e. it lost its time while
+// the power was off: coin cell flat, missing or badly seated. Unlike
+// lost_power() it is not cleared by the next time sync.
+bool lost_time_at_boot();
 
 }  // namespace rtc

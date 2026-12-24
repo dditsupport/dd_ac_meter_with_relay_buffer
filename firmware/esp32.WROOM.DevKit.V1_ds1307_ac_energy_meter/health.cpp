@@ -1,6 +1,7 @@
 #include "health.h"
 #include "config.h"
 
+#include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <Preferences.h>
 #include "log_serial.h"
@@ -8,6 +9,37 @@
 namespace health {
 
 static bool s_tripped = false;
+static char s_reset_reason[16] = "unknown";
+
+static const char *chip_reset_text(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:   return "power_on";   // also the EN/reset button
+    case ESP_RST_EXT:       return "ext";
+    case ESP_RST_SW:        return "software";
+    case ESP_RST_PANIC:     return "panic";
+    case ESP_RST_INT_WDT:   return "int_wdt";
+    case ESP_RST_TASK_WDT:  return "task_wdt";
+    case ESP_RST_WDT:       return "other_wdt";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    default:                return "unknown";
+  }
+}
+
+// The saved cause counts only if the chip agrees this was a software restart.
+// If the power failed between saving it and restarting, the cause is stale and
+// the chip's own reason is the truth. Cleared either way, so it is used once.
+static void load_reset_reason(Preferences &p) {
+  esp_reset_reason_t r = esp_reset_reason();
+  strlcpy(s_reset_reason, chip_reset_text(r), sizeof(s_reset_reason));
+  if (p.isKey("why")) {
+    String why = p.getString("why", "");
+    if (r == ESP_RST_SW && why.length()) {
+      strlcpy(s_reset_reason, why.c_str(), sizeof(s_reset_reason));
+    }
+    p.remove("why");
+  }
+  LOG_PRINTF("[health] restart reason: %s\n", s_reset_reason);
+}
 
 void begin() {
   // Initialize a 30-second task WDT. Arduino core 3.x (IDF 5.x) replaced the
@@ -23,6 +55,7 @@ void begin() {
   // Boot-loop guard: stash recent boot epochs in NVS namespace "health".
   Preferences p;
   p.begin("health", false);
+  load_reset_reason(p);
   uint32_t now = millis() / 1000;  // monotonic-ish at boot
   // Track up to 8 recent boots' uptime-at-record markers via a counter; simpler:
   // we record a rolling array of last 8 millis values, then count how many fall
@@ -73,6 +106,18 @@ void feed() {
 
 bool boot_loop_tripped() {
   return s_tripped;
+}
+
+const char *reset_reason() { return s_reset_reason; }
+
+void restart(const char *cause) {
+  Preferences p;
+  if (p.begin("health", false)) {
+    p.putString("why", cause);
+    p.end();
+  }
+  delay(100);   // let the last log line leave the UART
+  esp_restart();
 }
 
 // Called by SamplingTask once it has run > BOOTLOOP_WINDOW_SEC.

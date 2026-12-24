@@ -54,6 +54,17 @@ foreach ([
     catch (Throwable $e) { /* missing column — try a leaner select */ }
 }
 
+// Latest RTC status per device (migration 016), for the fault note in the list.
+$rtc_fault = [];
+try {
+    $rs = $pdo->prepare('SELECT rtc_status FROM ed_device_diag_log WHERE device_id = ? ORDER BY sampled_at DESC, id DESC LIMIT 1');
+    foreach ($devices as $d) {
+        $rs->execute([$d['device_id']]);
+        $s = $rs->fetchColumn();
+        if (is_string($s) && $s !== '' && $s !== 'ok') $rtc_fault[$d['device_id']] = $s;
+    }
+} catch (Throwable $e) { /* table not present yet: no notes */ }
+
 $users = $pdo->query('SELECT id, username FROM ed_users ORDER BY username')->fetchAll();
 // WorkPulse stores, for the per-device location dropdown.
 $locations = $pdo->query(
@@ -209,6 +220,10 @@ $locations = $pdo->query(
             <?php if (isset($d['rtc_drift_sec']) && $d['rtc_drift_sec'] !== null): ?>
               <span class="dev-meta" title="DS1307 vs NTP at <?= h((string)($d['rtc_drift_at'] ?? '')) ?> IST — positive = RTC running fast">RTC drift: <b><?= ((int)$d['rtc_drift_sec'] > 0 ? '+' : '') . (int)$d['rtc_drift_sec'] ?>s</b></span>
             <?php endif; ?>
+            <?php if (isset($rtc_fault[$d['device_id']])): ?>
+              <span class="dev-meta"><a href="/admin/diagnostics.php?device_id=<?= urlencode($d['device_id']) ?>" style="color:var(--error);font-weight:600">RTC fault: <?=
+                h(['not_found' => 'not found', 'stopped' => 'stopped', 'bad_time' => 'wrong time'][$rtc_fault[$d['device_id']]] ?? 'unknown') ?></a></span>
+            <?php endif; ?>
             <?php if (isset($d['wifi_rssi']) && $d['wifi_rssi'] !== null): ?>
               <span class="dev-meta" title="Connected-AP Wi-Fi signal at the last report">Signal: <b><?= (int)$d['wifi_rssi'] ?> dBm</b></span>
             <?php endif; ?>
@@ -231,6 +246,7 @@ $locations = $pdo->query(
               <button class="rename">Save</button>
               <button class="relay">Relay</button>
               <a href="/dashboard/?device_id=<?= urlencode($d['device_id']) ?>">view</a>
+              <a href="/admin/diagnostics.php?device_id=<?= urlencode($d['device_id']) ?>">diagnostics</a>
               <button class="danger delete-device">Delete</button>
             </span>
           </div>

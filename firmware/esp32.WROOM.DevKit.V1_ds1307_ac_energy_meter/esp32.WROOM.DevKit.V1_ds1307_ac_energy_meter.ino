@@ -185,7 +185,7 @@ void loop() {
     LOG_PRINTLN("[reset] factory reset requested — wiping NVS + log, rebooting");
     storage::factory_reset();
     delay(300);        // let the log line flush before the restart
-    esp_restart();
+    health::restart("factory_reset");   // saved AFTER the wipe, so it survives
   }
 
   led::tick();
@@ -605,8 +605,7 @@ static void connectivity_task(void *) {
     if (stuck_wifi_sec >= STUCK_WIFI_REBOOT_SEC) {
       LOG_PRINTF("[health] stuck-wifi watchdog: associated but no POST for %u s, restarting\n",
                  (unsigned)stuck_wifi_sec);
-      delay(100);
-      esp_restart();
+      health::restart("stuck_wifi");
     }
 
     // Stuck-BLE watchdog only applies while BLE is meant to be alive. After the
@@ -616,8 +615,7 @@ static void connectivity_task(void *) {
       if (since_ble_us / 1000000ULL > STUCK_BLE_REBOOT_SEC) {
         LOG_PRINTF("[health] stuck-ble watchdog: %llu s since BLE was alive, restarting\n",
                    (unsigned long long)(since_ble_us / 1000000ULL));
-        delay(100);
-        esp_restart();
+        health::restart("stuck_ble");
       }
     }
 
@@ -641,8 +639,7 @@ static void connectivity_task(void *) {
                    (unsigned)low_cycles,
                    (unsigned)esp_get_free_heap_size(),
                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-        delay(100);
-        esp_restart();
+        health::restart("heap");
       }
     }
 #endif
@@ -690,8 +687,7 @@ static void connectivity_task(void *) {
                      "(window %02u:00-%02u:00, this device +%d min)\n",
                      lt.tm_hour, lt.tm_min,
                      (unsigned)start_h, (unsigned)end_h, s_target_min);
-          delay(100);   // let the NVS write and the log line settle
-          esp_restart();
+          health::restart("nightly");
         }
       }
     }

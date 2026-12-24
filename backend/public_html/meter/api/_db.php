@@ -204,6 +204,64 @@ function maintenance_config_for_response(array $cfg): array {
     return $cfg;
 }
 
+/* ---------- Device diagnostics (migration 016) ---------- */
+// How long ed_device_diag_log rows are kept. ingest.php prunes as it inserts.
+const DIAG_KEEP_DAYS = 90;
+// Uploads that clear a backlog arrive seconds apart; within one boot, keep at
+// most one diagnostics row per this many seconds.
+const DIAG_MIN_GAP_SEC = 60;
+
+/**
+ * Store the `diag` object of one upload. Everything in it is optional and comes
+ * from the device, so each field is range-checked; a payload without sane heap
+ * figures is ignored as garbled. The caller wraps this in try/catch: telemetry
+ * must never fail a sync.
+ */
+function store_device_diag(PDO $pdo, string $device_id, int $boot_id, int $uptime,
+                           string $fw, ?int $rssi, array $d): bool {
+    $num = static function (string $k, int $max) use ($d): int {
+        $v = $d[$k] ?? 0;
+        return is_int($v) || is_float($v) ? (int)max(0, min($max, $v)) : 0;
+    };
+    $word = static function (string $k, int $len) use ($d): string {
+        $v = $d[$k] ?? '';
+        return is_string($v) && preg_match('/^[a-z_]{1,' . $len . '}$/', $v) ? $v : '';
+    };
+    $free    = $num('heap_free', PHP_INT_MAX);
+    $largest = $num('heap_largest', PHP_INT_MAX);
+    // An ESP32 has about 300 KB of heap, and one block cannot exceed the total.
+    if ($free <= 0 || $free > 524288 || $largest > $free) return false;
+
+    $now = time();
+    $st = $pdo->prepare(
+        'SELECT 1 FROM ed_device_diag_log
+          WHERE device_id = ? AND sampled_at > ? AND boot_id = ? LIMIT 1'
+    );
+    $st->execute([$device_id, date('Y-m-d H:i:s', $now - DIAG_MIN_GAP_SEC), $boot_id]);
+    if ($st->fetchColumn()) return false;
+
+    $u32 = 4294967295;
+    $pdo->prepare(
+        'INSERT INTO ed_device_diag_log
+           (device_id, sampled_at, boot_id, uptime_sec, fw_version, rssi_dbm,
+            heap_free, heap_largest, heap_min, reset_reason,
+            pzem_fail, pzem_reject, pzem_reopen, wifi_fail, wifi_reason, post_fail,
+            rtc_status, rtc_lost)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
+        $device_id, date('Y-m-d H:i:s', $now), $boot_id, max(0, $uptime), substr($fw, 0, 32), $rssi,
+        $free, $largest, $num('heap_min', 524288), $word('reset', 16),
+        $num('pzem_fail', $u32), $num('pzem_reject', $u32), $num('pzem_reopen', $u32),
+        $num('wifi_fail', $u32), $num('wifi_reason', 65535), $num('post_fail', $u32),
+        $word('rtc', 12), $num('rtc_lost', 1),
+    ]);
+
+    // Small bounded delete, so one upload never pays for a long clean-up.
+    $pdo->prepare('DELETE FROM ed_device_diag_log WHERE device_id = ? AND sampled_at < ? LIMIT 500')
+        ->execute([$device_id, date('Y-m-d H:i:s', $now - DIAG_KEEP_DAYS * 86400)]);
+    return true;
+}
+
 /* ---------- Continuous energy counter ----------
  * The PZEM's own Wh register is not continuous: it wraps to 0 past 9999.99 kWh,
  * drops to ~0 on an energy reset (BOOT long-press / app), and jumps to whatever

@@ -7,6 +7,8 @@
 #include "rtc.h"
 #include "led.h"
 #include "relay.h"
+#include "pzem.h"
+#include "health.h"
 #include "ble_service.h"   // pause/resume advertising (disabled on WROOM)
 
 #include <WiFi.h>
@@ -67,6 +69,13 @@ static uint32_t s_heap_prev_cycle_end = 0;
 //   210 NO_AP_COMPAT_SEC   AP found but no security mode in common with the STA
 //   211 NO_AP_AUTHMODE     AP found but weaker than WIFI_MIN_AUTH
 static volatile uint8_t s_last_disc_reason = 0;
+
+// Since boot, sent with every upload for remote diagnosis. The reason is a
+// separate copy because s_last_disc_reason is cleared before every attempt, so
+// by the time an upload succeeds it no longer says why earlier ones failed.
+static uint32_t s_wifi_fail_count  = 0;   // connect cycles that got no link
+static uint8_t  s_wifi_fail_reason = 0;   // reason of the latest such failure
+static uint32_t s_post_fail_count  = 0;   // uploads the server did not accept
 
 static const char *disc_reason_text(uint8_t r) {
   switch (r) {
@@ -234,6 +243,7 @@ static bool try_connect_known() {
   // WIFI_CONNECT_TIMEOUT_MS. Beyond that the natural WIFI_SCAN_INTERVAL_SEC
   // cycle provides the retry cadence.
   bool connected = false;
+  uint8_t last_reason = 0;
   for (size_t i = 0; i < n && !connected; ++i) {
     const bool have_pin = pin_chan[i] > 0 && !s_unpin_next[i];
     s_unpin_next[i] = false;
@@ -303,12 +313,17 @@ static bool try_connect_known() {
                     creds[i].ssid.c_str(), (int)WiFi.status(),
                     (int)s_last_disc_reason, disc_reason_text(s_last_disc_reason),
                     pinned ? ", pinned" : "");
+      last_reason = s_last_disc_reason;   // before disconnect() overwrites it
       // No same-cycle retry on this build: go unpinned next cycle instead.
       if (pinned && attempts == 1) s_unpin_next[i] = true;
     }
     if (!connected) WiFi.disconnect(true, true);
   }
 
+  if (!connected) {
+    s_wifi_fail_count++;
+    s_wifi_fail_reason = last_reason;
+  }
   return connected;
 }
 
@@ -463,6 +478,26 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
   // CR2032 coin-cell (RTC backup) voltage (millivolts). Logged next to the RTC
   // drift sample and cached as the latest for the admin list.
   doc["coincell_mv"] = read_coincell_mv();
+
+  // Diagnostics for remote troubleshooting (ed_device_diag_log on the server).
+  // Heap: `heap_free` falling steadily is a leak; flat with `heap_largest`
+  // shrinking is fragmentation. Counters are since boot.
+  {
+    JsonObject dg = doc.createNestedObject("diag");
+    dg["heap_free"]    = (uint32_t)esp_get_free_heap_size();
+    dg["heap_largest"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    dg["heap_min"]     = (uint32_t)esp_get_minimum_free_heap_size();
+    dg["reset"]        = health::reset_reason();
+    pzem::Counters pc  = pzem::counters();
+    dg["pzem_fail"]    = pc.fails;
+    dg["pzem_reject"]  = pc.rejects;
+    dg["pzem_reopen"]  = pc.reopens;
+    dg["wifi_fail"]    = s_wifi_fail_count;
+    dg["wifi_reason"]  = s_wifi_fail_reason;
+    dg["post_fail"]    = s_post_fail_count;
+    dg["rtc"]          = rtc::status();
+    dg["rtc_lost"]     = rtc::lost_time_at_boot() ? 1 : 0;
+  }
 
   JsonArray hist = doc.createNestedArray("boot_history");
   storage::BootRecord recs[MAX_BOOT_HISTORY];
@@ -715,6 +750,7 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
     }
   }
   if (code != 200) {
+    s_post_fail_count++;
     LOG_PRINTF("[wifi] POST failed: code=%d body=%s\n", code, resp.c_str());
     return false;
   }
