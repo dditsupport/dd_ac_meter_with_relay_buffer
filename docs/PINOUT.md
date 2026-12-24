@@ -153,7 +153,7 @@ The same parts as a list: [`rc_list_wroom.xlsx`](rc_list_wroom.xlsx) (Excel) and
 | **DS1307 RTC (I²C)** | | | | 100 kHz; pull-ups to 3.3 V |
 | SDA | GPIO13 | 18 | 13 | |
 | SCL | GPIO32 | 13 | **35** (mislabelled) | |
-| **CR2032 coin-cell sense** | GPIO34 | 11 | 34 | input-only ADC1_CH6; via a ½ divider (~1.5 V at the pin), `COINCELL_DIVIDER_RATIO 2.0` |
+| **CR2032 coin-cell sense** | GPIO34 | 11 | 34 | input-only ADC1_CH6; full cell voltage at the pin (~3 V), `COINCELL_DIVIDER_RATIO 1.0` (FW 2.5.2+) |
 | **Status LED (external)** | GPIO33 | 14 | 33 | GPIO33 → resistor (~330 Ω) → LED → GND, active-high |
 | **AC-cutoff relay** (PC817 input) | GPIO25 | 15 | 25 | GPIO25 → 330 Ω → PC817 anode, cathode → GND, 12 kΩ GPIO25 → GND. Active-high: HIGH = energize = cut AC (`RELAY_ACTIVE_HIGH 1`); held off at boot by the pull-down |
 | BOOT button | GPIO0 | — | on-board | strapping pin, read only after boot |
