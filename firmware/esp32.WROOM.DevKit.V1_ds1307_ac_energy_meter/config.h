@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.5.1"
+#define FW_VERSION              "2.5.2"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -433,15 +433,14 @@
 // ADC1 means Wi-Fi doesn't disturb the reading. (Chosen over GPIO36/39, which
 // carry an ESP32 start-up glitch erratum.)
 //
-// The board senses the cell through a voltage DIVIDER: ~1.5 V at the pin for a
-// ~3.0 V CR2032, i.e. a 1/2 divider. COINCELL_DIVIDER_RATIO scales the pin
-// voltage back to the cell, so coincell_mv stays cell-referred (~3000 mV
-// fresh, ~2000 mV end-of-life). Ratio = (R_top + R_bottom) / R_bottom — 2.0 for
-// equal resistors; change it if the board's resistors differ. ADC_11db
-// (~0-3.1 V) is kept: 1.0-1.65 V at the pin sits well inside it, whereas 6 dB
-// (~1.75 V max) would leave too little headroom for a fresh 3.3 V cell.
+// The pin sees the full cell voltage: a board that reported 6.24 V with ratio
+// 2.0 had ~3.12 V at the pin, so the ratio is 1.0. If a board does carry a
+// working divider (R6 / R7 on the schematic), set COINCELL_DIVIDER_RATIO to
+// (R_top + R_bottom) / R_bottom - 2.0 for equal resistors. Without a divider,
+// readings flatten out near the ADC_11db ceiling (~3.1 V): a fresh cell may
+// read slightly low, but a dying one (~2.0-2.5 V) reads correctly.
 #define PIN_COINCELL_ADC        34
-#define COINCELL_DIVIDER_RATIO  2.0f
+#define COINCELL_DIVIDER_RATIO  1.0f
 #define COINCELL_ADC_SAMPLES    16
 
 // ---------- Factory reset button ----------
