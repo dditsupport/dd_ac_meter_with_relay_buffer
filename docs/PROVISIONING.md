@@ -11,17 +11,14 @@ Verified against:
 - **ESP32 by Espressif Systems** core **3.3.10** (Boards Manager URL:
   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`).
   This series is built on ESP-IDF 5.x.
-- Board: **ESP32C3 Dev Module**
-- **USB CDC On Boot: Enabled** *(mandatory — the Super Mini has no USB-UART
-  bridge, so the serial console runs over native USB. With this disabled you
-  will see no boot logs.)*
+- Board: **ESP32 Dev Module**
 - Partition Scheme: **No OTA (2MB APP/2MB SPIFFS)**
   *(The original spec called for "Default 4MB with spiffs (1.2MB
   APP/1.5MB SPIFFS)". The current binary — NimBLE 2.x + ArduinoJson 7 +
   RTC + Wi-Fi scan — runs ~1.5 MB and overflows the 1.2 MB APP slot.
   "No OTA 2MB/2MB" gives the app 2 MB and **increases** the LittleFS
   partition to 2 MB at the same time, so log capacity goes up too.)*
-- CPU Frequency: **160 MHz (WiFi/BT)**
+- CPU Frequency: **240 MHz (WiFi/BT)**
 - Flash Size: **4 MB**
 
 Install via Library Manager. Pin to at least the versions noted below —
@@ -44,18 +41,16 @@ LittleFS, WiFi, HTTPClient, WiFiClientSecure, and Preferences are built in.
 
 ## 2. Flash
 
-1. Open `firmware/esp32.supermini_ds1307_ac_energy_meter/esp32.supermini_ds1307_ac_energy_meter.ino` in Arduino IDE.
-2. Set board to **ESP32C3 Dev Module**, with **USB CDC On Boot: Enabled**
-   and the partition scheme as above.
-3. Verify the `INGEST_URL` and `DEVICE_TOKEN` macros in `config.h`. The
+1. Open `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter.ino` in Arduino IDE.
+2. Set the board to **ESP32 Dev Module** with the partition scheme as above.
+3. Verify the `INGEST_HOST_DEFAULT` and `DEVICE_TOKEN` macros in `config.h`. The
    token committed in this repo is a placeholder generated at project
    bring-up — replace it with the production value before deploying.
 4. Upload.
 
 ## 3. First boot
 
-Watch the serial monitor at 115200 baud (the USB-CDC port the board
-enumerates as). Within a few seconds you should see the boot banner, the
+Watch the serial monitor at 115200 baud (the board's USB port). Within a few seconds you should see the boot banner, the
 device ID, and live PZEM readings (zero if no load) reflected in the logged
 rows.
 
@@ -81,7 +76,7 @@ provisioning via three characteristics:
 | Read scan results | Wi-Fi Scan (read or notify) | `d4346c1c-6e36-4a0f-a164-84cd396a4697` | JSON array `[{"s":"SSID","r":-65,"e":1}, ...]` |
 | Save credential | Wi-Fi Config (write) | `41310027-c18e-4452-a50e-861e77cf2743` | `{"ssid":"...","password":"..."}` |
 | Watch progress | Wi-Fi Status (read or notify) | `28c3fa43-a1b5-4e0e-a51c-a1e979609d28` | JSON `{"status":"...","ssid":"..."}` |
-| Update backend host | Server Config (write) | `9478f8ff-cb2f-4447-8a2f-49791de6bc09` | `{"host":"https://ac.aromen.biz"}` (path stays hardcoded in firmware) |
+| Update backend host | Server Config (write) | `9478f8ff-cb2f-4447-8a2f-49791de6bc09` | `{"host":"http://ac.aromen.biz"}` (path stays hardcoded in firmware) |
 | Read current host | Device Info (read) | `56c4fe7d-1c7d-4042-9547-6170ec5c243c` | `ingest_host` and `ingest_path` fields in the JSON |
 | Toggle the relay | Relay (write) | `8c5a2e91-6f3d-4b27-9a1c-0e7d3f8b6a52` | `{"mode":"on"}` / `{"mode":"off"}` (force) or `{"mode":"auto"}` (follow schedule) |
 | Read relay state | Relay (read or notify) | `8c5a2e91-6f3d-4b27-9a1c-0e7d3f8b6a52` | JSON `{"mode":"auto","on":false,"sched_version":3}` |
@@ -118,7 +113,7 @@ The list is capped at `MAX_SCAN_RESULTS = 12` strongest networks.
 
 ### Setting up many sites
 
-Every WROOM device gets the **same firmware**. `WIFI_SSID` in `config.h` is
+Every device gets the **same firmware**. `WIFI_SSID` in `config.h` is
 empty on purpose: each device is given its own site's Wi-Fi from the Android app.
 
 At each site:
@@ -183,13 +178,8 @@ preserves time.
 
    Note the laptop's IP on the same network the ESP32 will join.
 
-2. Edit `INGEST_URL` in `config.h` to:
-
-   ```
-   http://<laptop-ip>:8080/ingest
-   ```
-
-   (Plain http while bench-testing — the stub doesn't speak TLS.) Reflash.
+2. Set `INGEST_HOST_DEFAULT` in `config.h` to `http://<laptop-ip>:8080` and
+   reflash, or save that address from the app.
 
 3. Provision the ESP32 with your laptop's hotspot SSID via BLE (step 4
    above). Within ~2 minutes the device should connect, NTP-sync, and
@@ -218,10 +208,9 @@ These are documented now and will be addressed in a later session:
 - **No BLE bonding/pairing** in v1 — anyone in range can read buffered
   readings and write Wi-Fi credentials. Acceptable for a single-user
   bench device; not acceptable for any deployment.
-- **`setInsecure()` on HTTPS** — the firmware accepts any server certificate
-  presented for `INGEST_URL`. The `X-Device-Token` header is the only
-  authentication. Cert pinning (PROGMEM root CA) is a TODO in
-  `wifi_sync.cpp`.
-- **No HMAC payload signing** — a hostile Wi-Fi network can capture the
-  token and replay POSTs. The server's `(device_id, seq)` upsert key
-  bounds the damage but doesn't prevent it.
+- **Uploads use plain HTTP**, signed with the API key and the MAC,
+  so the key is never on the network and readings cannot be altered. They can be
+  read, a captured upload can be sent again (the `(device_id, seq)` key makes that
+  harmless for readings), and the server's reply is not signed.
+- **`setInsecure()`** — if a device is pointed at an `https://` host, it accepts any
+  server certificate.

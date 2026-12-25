@@ -78,7 +78,6 @@ static WifiStatus s_last_pushed_wifi_status = WIFI_IDLE;
 
 static volatile bool s_client_connected = false;
 static volatile bool s_streaming_active = false;
-static volatile bool s_shutdown = false;   // true once shutdown() deinit'd BLE
 static volatile bool s_stream_requested = false;
 static uint16_t s_mtu = 23;  // default until negotiated
 
@@ -299,7 +298,7 @@ class AckCallbacks : public NimBLECharacteristicCallbacks {
   }
 };
 
-// Server Config: write JSON {"host":"https://ac.aromen.biz"} to update the
+// Server Config: write JSON {"host":"http://ac.aromen.biz"} to update the
 // backend hostname. Path stays hardcoded in INGEST_PATH. Response is
 // surfaced via the next Device Info read (ingest_host field).
 class ServerCfgCallbacks : public NimBLECharacteristicCallbacks {
@@ -317,11 +316,12 @@ class ServerCfgCallbacks : public NimBLECharacteristicCallbacks {
       LOG_PRINTLN("[ble] server_cfg empty host, ignored");
       return;
     }
-    // If user gave bare hostname without scheme, assume https.
+    // If user gave bare hostname without scheme, assume http (see config.h).
     if (!host.startsWith("http://") && !host.startsWith("https://")) {
-      host = "https://" + host;
+      host = "http://" + host;
     }
     if (storage::set_ingest_host(host)) {
+      wifi_sync::clear_auth_block();
       LOG_PRINTF("[ble] ingest host updated: %s\n", host.c_str());
     } else {
       LOG_PRINTLN("[ble] ingest host save failed");
@@ -674,7 +674,6 @@ void begin() {
 }
 
 void tick() {
-  if (s_shutdown) return;   // BLE de-initialized at the Wi-Fi handoff
   // Refresh dynamic READ values.
   if (s_char_info) s_char_info->setValue(to_std(build_device_info_json()));
   if (s_char_boots) s_char_boots->setValue(to_std(build_boot_history_json()));
@@ -756,24 +755,12 @@ void tick() {
 
 bool is_streaming() { return s_streaming_active; }
 
-bool is_connected() { return !s_shutdown && s_client_connected; }
+bool is_connected() { return s_client_connected; }
 
 bool is_alive() {
-  if (s_shutdown) return true;   // intentionally off at the handoff — not wedged
   if (s_client_connected) return true;
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   return adv != nullptr && adv->isAdvertising();
-}
-
-void shutdown() {
-  if (s_shutdown) return;
-  s_shutdown = true;
-  s_server = nullptr;   // freed by deinit; null it so pause/resume no-op
-  // deinit(true) stops advertising/connections, tears down the host + BT
-  // controller, and frees the radio for Wi-Fi.
-  NimBLEDevice::deinit(true);
-  set_ble_status(BLE_OFF);
-  LOG_PRINTLN("[ble] de-initialized (Wi-Fi has the radio now)");
 }
 
 void pause_advertising() {

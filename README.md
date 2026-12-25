@@ -16,7 +16,7 @@ The ESP32 is the source of truth. Cloud and app are catch-up mirrors.
 
 ## Relay: compressor-aware AC cutoff
 
-Each meter drives a relay (default GPIO 10) that acts as an **off-hours AC
+Each meter drives a relay (GPIO 25) that acts as an **off-hours AC
 cutoff** — a safety net for when a store manager forgets to switch the AC off
 after closing. Wiring is **fail-safe NC**: the relay sits **de-energized while
 the AC is allowed (open hours)** so the AC has power, and it **energizes to cut
@@ -55,8 +55,7 @@ lives in RAM, so a power-cycle returns the meter to its server config.
 ## Repository layout
 
 ```
-firmware/                                             ESP32 Arduino sketches (one folder per board)
-  esp32.supermini_ds1307_ac_energy_meter/             ESP32-C3 Super Mini firmware (DS1307, no OLED)
+firmware/                                             ESP32 Arduino sketch
   esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/  ESP32 WROOM DevKit V1 firmware (DS1307, no display)
 backend/                                              MilesWeb PHP + MySQL (planned, not yet built)
 android/                                              Companion app (planned, not yet built)
@@ -65,33 +64,14 @@ hardware/                                             PCB source (DipTrace) + di
 tools/                                                Bench-test helpers (fake_ingest.py)
 ```
 
-Both firmware folders are self-contained Arduino sketches for the same
-meter; pick the one that matches your hardware. The `.supermini` build
-targets the ESP32-C3 Super Mini; the `.WROOM.DevKit.V1` build targets the
-ESP32 WROOM DevKit V1. Both use a DS1307 RTC and neither has a display. They
-are kept separate, not merged, but track the same firmware version and feature
-set — both are now `FW_VERSION` **2.0.0** with the compressor-aware, fail-safe
-NC AC-cutoff relay (AC-allowed open-hours schedule; energize = cut).
-
-The Super Mini build is the field-tested baseline and the WROOM build carries
-the same logic. The differences are hardware-driven:
-
-| | Super Mini (ESP32-C3) | WROOM DevKit V1 |
-|---|---|---|
-| Cores / radio | single core; BLE and Wi-Fi contend | dual core; no coexistence issue |
-| BLE lifetime | 2-min config window, then handed off to Wi-Fi | BLE up for the whole session, alongside Wi-Fi |
-| Wi-Fi TX power | capped at 11 dBm (weak onboard LDO) | full 19.5 dBm |
-| PZEM UART | `Serial1` | `Serial2` |
-| Pin map | C3 pins | ESP32 pins; GPIO 6..11 reserved for SPI flash |
-| RTC / LED / relay / coin-cell | I²C 6/5, LED 7, relay 10, cell 3 | I²C SDA 13 / SCL 32, LED 33, relay 25, cell 34 — FW 2.2.0+, see [`docs/PINOUT.md`](docs/PINOUT.md) |
-| PZEM meters | 1 | 1 |
-
-TX power is runtime-settable over BLE on both boards, so either can be trimmed
-if a particular install proves marginal.
+The firmware is one self-contained Arduino sketch for the ESP32 WROOM DevKit V1
+with a DS1307 RTC and no display. BLE stays up alongside Wi-Fi, and Wi-Fi TX power
+(19.5 dBm by default) can be changed over BLE. Pins are in
+[`docs/PINOUT.md`](docs/PINOUT.md).
 
 ### Multi-meter support (server and app only)
 
-There is no dual-PZEM firmware any more; every build reads one PZEM and drives
+There is no dual-PZEM firmware any more; the firmware reads one PZEM and drives
 one relay. The backend and app still accept per-channel data (readings keyed on
 `(device_id, seq, channel)`, per-channel relay schedules and state, a **Meter**
 selector that only appears when a device reports `channel_count > 1`). Single-
@@ -157,9 +137,9 @@ Quick path:
 
 1. Arduino IDE 2.x with libraries: PZEM-004T-v30 (mandulaj),
    ArduinoJson, NimBLE-Arduino, RTClib.
-2. Board: **ESP32C3 Dev Module**, **USB CDC On Boot: Enabled**, partition
+2. Board: **ESP32 Dev Module**, partition
    scheme: **No OTA (2MB APP/2MB SPIFFS)** (see `docs/PROVISIONING.md`).
-3. Open `firmware/esp32.supermini_ds1307_ac_energy_meter/esp32.supermini_ds1307_ac_energy_meter.ino` and Upload.
+3. Open `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter.ino` and Upload.
 
 ## Bench-testing without a backend
 
@@ -169,14 +149,13 @@ Run the stub:
 python3 tools/fake_ingest.py --port 8080
 ```
 
-Point `INGEST_URL` in `firmware/esp32.supermini_ds1307_ac_energy_meter/config.h` at
-`http://<laptop-ip>:8080/ingest`, reflash, and the device will exercise its
+Set `INGEST_HOST_DEFAULT` in `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/config.h` to
+`http://<laptop-ip>:8080`, reflash, and the device will exercise its
 full sync path against the stub.
 
 ## Architecture quick reference
 
-- **Two FreeRTOS tasks** sharing the ESP32-C3's single core (both pinned to
-  core 0; the higher-priority sampler preempts the connectivity task):
+- **Two FreeRTOS tasks** (the higher-priority sampler preempts the connectivity task):
   - sampling: 1 Hz PZEM read. Every 15 min appends one row to `/log.csv`
     and advances `last_seq`.
   - connectivity: BLE GATT always advertising. Every 2 min attempts the
@@ -185,7 +164,7 @@ full sync path against the stub.
   a value copy and release before doing any I/O.
 - **Monotonic-µs clock** for energy integration (`esp_timer_get_time()`);
   wall-clock is only used for log timestamps and midnight rollover.
-- **DS1307 RTC** on I²C (GPIO 5/6, 100 kHz) seeds wall-clock at boot so
+- **DS1307 RTC** on I²C (SDA 13 / SCL 32, 100 kHz) seeds wall-clock at boot so
   "Today: X kWh" totals track from the first second. NTP corrections are
   written back to the chip so it stays accurate across power loss. If the
   chip is absent or reports lost-power, NTP and BLE Set-Wall-Time still work
@@ -203,4 +182,4 @@ full sync path against the stub.
   (`buffer_full`), surfaced over BLE Device Info.
 
 See [`docs/PROVISIONING.md`](docs/PROVISIONING.md) for security TODOs
-(no BLE bonding, no cert pinning, no HMAC) deferred to future hardening.
+(no BLE bonding, unencrypted uploads) deferred to future hardening.

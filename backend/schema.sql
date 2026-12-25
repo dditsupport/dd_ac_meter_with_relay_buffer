@@ -239,6 +239,15 @@ CREATE TABLE IF NOT EXISTS ed_device_diag_log (
   FOREIGN KEY (device_id) REFERENCES ed_energy_devices(device_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- ---------------- ed_auth_fail ----------------
+-- Uploads refused for a wrong key, per IP address (AUTH_FAIL_* in api/_db.php).
+CREATE TABLE IF NOT EXISTS ed_auth_fail (
+  ip            VARCHAR(45)   NOT NULL PRIMARY KEY,
+  window_start  DATETIME      NOT NULL,              -- first refusal of this window
+  fails         INT UNSIGNED  NOT NULL DEFAULT 0,    -- refusals in this window
+  last_mac      VARCHAR(12)   NOT NULL DEFAULT ''    -- MAC the latest one claimed
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ---------------- First admin user ----------------
 -- Do NOT create the admin user via schema.sql — bcrypt hashes need to be
 -- generated with PHP's password_hash() on the host. After running this

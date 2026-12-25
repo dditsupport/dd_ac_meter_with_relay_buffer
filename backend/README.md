@@ -32,7 +32,7 @@ backend/
     └── meter/
         ├── api/
         │   ├── _db.php              ← PDO + auth + helpers
-        │   ├── ingest.php           ← device POST endpoint (X-Device-Token)
+        │   ├── ingest.php           ← device POST endpoint (signed uploads)
         │   ├── readings.php         ← GET data for dashboard (session auth)
         │   ├── devices.php          ← list user's devices
         │   ├── login.php            ← POST login (form or JSON)
@@ -75,7 +75,7 @@ backend/
    `public_html/_config/secrets.php` and fill in DB creds + token. Point the
    DB creds at the **shared WorkPulse database** (the one holding `locations`
    and the `ed_*` tables). The `DEVICE_TOKEN` value must match
-   `firmware/esp32.supermini_ds1307_ac_energy_meter/config.h`.
+   `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/config.h`.
 
 3. **Upload** — the app is served from the **`ac.aromen.biz` subdomain**, whose
    document root **is** the app folder (there is no `/meter` path segment any
@@ -118,7 +118,7 @@ backend/
    and (optionally) delete `bootstrap.php` from the server.
 
 6. **Point a device** — confirm `INGEST_HOST_DEFAULT` (firmware
-   `config.h`) is `https://ac.aromen.biz` or push a different value via
+   `config.h`) is `http://ac.aromen.biz` or push a different value via
    BLE. Power on the ESP32; within ~30 s its heartbeat POST lands and
    the device auto-registers. Then Admin → Devices to bind it to a user.
 
@@ -128,7 +128,11 @@ backend/
 
 | Method | URL | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/ingest.php` | `X-Device-Token` | data ingest |
+| POST | `/api/ingest.php` | `X-Device-Mac` + `X-Device-Sign` | data ingest |
+
+`X-Device-Sign` is hex HMAC-SHA256(`DEVICE_TOKEN`, mac + `"\n"` + raw body); the
+key itself is never sent, and the MAC must match the `device_id`. More than 10
+refused uploads from one IP address in 15 minutes get `429` (migration 017).
 
 Request shape: per spec §3.5, plus `Hz` per reading. Response:
 
@@ -253,7 +257,7 @@ Everything runs in `APP_TIMEZONE` (default `Asia/Kolkata`, IST/+05:30):
   the backend `APP_TIMEZONE`. Keep the two in sync if you change region.
 
 To run in a different zone, change `APP_TIMEZONE` in `secrets.php` **and**
-`TZ_INFO` in `firmware/esp32.supermini_ds1307_ac_energy_meter/config.h`.
+`TZ_INFO` in `firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/config.h`.
 
 ## Heartbeat POSTs
 

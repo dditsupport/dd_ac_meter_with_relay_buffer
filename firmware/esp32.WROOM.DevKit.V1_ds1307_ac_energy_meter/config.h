@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.5.2"
+#define FW_VERSION              "2.6.0"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -18,14 +18,20 @@
 //                         backend is expected to keep this stable.
 // Full URL = NVS host (or INGEST_HOST_DEFAULT) + INGEST_PATH.
 //
-// To switch backend hostnames at runtime, write {"host":"https://newdomain.com"}
+// Plain HTTP on purpose: a TLS handshake transiently takes 45-48 KB, which left
+// this board 2-6 KB free on every upload (see HEAP_MIN_FREE_BYTES). Uploads are
+// signed instead (see DEVICE_TOKEN). Only the device uses HTTP; the website and
+// the Android app stay on HTTPS. https:// still works here if ever needed.
+//
+// To switch backend hostnames at runtime, write {"host":"http://newdomain.com"}
 // from the companion app — no reflash needed.
-#define INGEST_HOST_DEFAULT     "https://ac.aromen.biz"
+#define INGEST_HOST_DEFAULT     "http://ac.aromen.biz"
 #define INGEST_PATH             "/api/ingest.php"
-// Shared secret sent as the X-Device-Token header on every ingest POST. The
-// backend compares it with hash_equals() against the DEVICE_TOKEN constant in
-// secrets.php, so the two MUST match exactly — change one and every device's
-// POSTs start coming back 401 until the other is changed too.
+// API key. It is never sent: each POST carries the Wi-Fi MAC (X-Device-Mac) and
+// HMAC-SHA256(key, mac + "\n" + body) in hex (X-Device-Sign), so it cannot be
+// read off the network. The backend checks the signature against DEVICE_TOKEN in
+// secrets.php and that the MAC belongs to the device_id, so the two keys MUST
+// match exactly — change one and every POST comes back 401 until both agree.
 #define DEVICE_TOKEN            "hs2AfGYZqZSFbb_rp-t3zy_I_rXb5TJISpn6Okih4pg"
 
 // ---------- Wi-Fi (optional bench-test fallback) ----------
@@ -83,7 +89,7 @@
 #define WIFI_MIN_AUTH           WIFI_AUTH_WPA_PSK
 // When a connect pinned to the scanned BSSID+channel fails, retry once unpinned
 // in the same cycle (1) or on the next cycle (0).
-// 1 on the dual-core WROOM: no coexistence problem, so a stale BSSID costs
+// 1: a stale BSSID costs
 // one extra WIFI_CONNECT_TIMEOUT_MS instead of a whole scan interval.
 #define WIFI_PIN_RETRY_SAME_CYCLE 1
 #define HTTP_TIMEOUT_MS         10000    // response read
@@ -108,6 +114,12 @@
 // timeout. A handshake that fails fast just retries next cycle, costing one
 // sync interval; one that runs long costs a reboot.
 #define TCP_CONNECT_TIMEOUT_MS  5000
+
+// When the server refuses the key (401 / 403 / 429) this many times in a row,
+// try only once per AUTH_RETRY_SEC instead of every cycle. Rows stay buffered.
+// Cleared by an accepted upload, a restart, or a new server address from the app.
+#define AUTH_FAIL_LIMIT         3
+#define AUTH_RETRY_SEC          3600
 #define TLS_HANDSHAKE_TIMEOUT_S 8
 
 // Wi-Fi TX power, in quarter-dBm units — the ESP32 wifi_power_t enum values are
@@ -116,25 +128,9 @@
 // storage.cpp) can use it as the NVS fallback.
 //
 // The WROOM DevKit is externally regulated and has a proper antenna, so it runs
-// at FULL power — no throttling needed. (The Super Mini has to be capped to ~11
-// dBm because its weak onboard LDO sags mid-TX-burst.) This is only the
+// at FULL power — no throttling needed. This is only the
 // fallback; the live value lives in NVS and is settable from the app.
 #define WIFI_TX_POWER_QDBM      78   // 19.5 dBm — full power
-
-// ---------- BLE / Wi-Fi radio sharing (WROOM: none needed) ----------
-// The dual-core WROOM has no BLE/Wi-Fi coexistence problem, so BOTH of the
-// single-radio workarounds used on the ESP32-C3 Super Mini are DISABLED here:
-//
-//   WIFI_PAUSE_BLE_DURING_SYNC 0 — do NOT stop advertising during a sync; BLE
-//     stays connectable throughout, so the app can talk to the device at any
-//     time (on the C3 this had to be 1 to avoid a coexistence crash).
-//   BLE_CONFIG_WINDOW_SEC      0 — no BLE->Wi-Fi handoff; BLE runs for the
-//     WHOLE session alongside Wi-Fi instead of only a 2-minute config window
-//     followed by ble_service::shutdown() (on the C3 this had to be 120).
-//
-// Set them non-zero only if a specific board turns out to need throttling.
-#define WIFI_PAUSE_BLE_DURING_SYNC 0
-#define BLE_CONFIG_WINDOW_SEC      0
 
 // ---------- Heap guard + heap watchdog (TLS POST) ----------
 // A TLS handshake needs one large CONTIGUOUS allocation for mbedTLS's record

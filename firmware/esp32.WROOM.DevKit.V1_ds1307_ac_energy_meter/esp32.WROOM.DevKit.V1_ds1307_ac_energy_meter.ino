@@ -426,12 +426,6 @@ static void connectivity_task(void *) {
   uint64_t last_wifi_us      = time_source::monotonic_us();
   uint64_t last_ble_alive_us = time_source::monotonic_us();
   bool first_cycle = true;
-  // BLE_CONFIG_WINDOW_SEC is 0 on the WROOM, so the BLE->Wi-Fi handoff below is
-  // compiled out entirely: `ble_off` stays false for the whole run, BLE keeps
-  // ticking, and Wi-Fi is always allowed. The dual-core WROOM runs both radios
-  // concurrently with no coexistence workaround. (On the single-core C3 this
-  // same code shuts BLE down after the config window.)
-  bool ble_off = false;
   // Stuck-Wi-Fi escalation state (see the watchdog block below). Seconds spent
   // ASSOCIATED without a successful POST; reset by a dropped link or a POST.
   uint32_t stuck_wifi_sec   = 0;
@@ -442,66 +436,29 @@ static void connectivity_task(void *) {
   for (;;) {
     esp_task_wdt_reset();
     uint64_t now_us = time_source::monotonic_us();
-    uint64_t uptime_sec = now_us / 1000000ULL;
-#if BLE_CONFIG_WINDOW_SEC == 0
-    // The BLE config window is the only reader of uptime_sec here, and it is
-    // compiled out on builds with no handoff (the WROOMs). The stuck-Wi-Fi
-    // watchdog used to read it too, but it is association-gated now and needs
-    // no uptime guard.
-    (void)uptime_sec;
-#endif
 
-    if (!ble_off) {
-      ble_service::tick();
-      if (ble_service::is_alive()) last_ble_alive_us = now_us;
-    }
+    ble_service::tick();
+    if (ble_service::is_alive()) last_ble_alive_us = now_us;
 
-    // Is Wi-Fi permitted to be on the air at all right now? False during the C3's
-    // BLE config window (before the handoff) and in boot-loop BLE-only mode.
-    // Hoisted out of the block below because the radio rest has to honour it
-    // too — see there.
-    bool wifi_allowed = false;
+    // BLE and Wi-Fi run side by side. Wi-Fi is kept off only in boot-loop
+    // BLE-only mode; the radio rest below honours that too.
+    const bool wifi_allowed = !health::boot_loop_tripped();
 
-    if (!health::boot_loop_tripped()) {
-#if BLE_CONFIG_WINDOW_SEC > 0
-      if (!ble_off && uptime_sec >= (uint64_t)BLE_CONFIG_WINDOW_SEC) {
-        // Config window is over, but if the app is still connected, don't cut it
-        // off mid-session — hold BLE (and keep Wi-Fi off the radio) until the app
-        // disconnects, then hand the radio to Wi-Fi. Log the deferral once.
-        if (ble_service::is_connected()) {
-          static bool logged_defer = false;
-          if (!logged_defer) {
-            LOG_PRINTLN("[conn] BLE config window over but app is connected — deferring handoff until it disconnects");
-            logged_defer = true;
-          }
-        } else {
-          LOG_PRINTLN("[conn] BLE config window over — shutting BLE down, Wi-Fi takes the radio");
-          ble_service::shutdown();
-          ble_off = true;
-          first_cycle = true;   // connect immediately now that the radio is free
-        }
-      }
-      wifi_allowed = ble_off;   // Wi-Fi only after BLE has handed off the radio
-#else
-      wifi_allowed = true;      // WROOM: BLE + Wi-Fi run concurrently, always
-#endif
-
+    if (wifi_allowed) {
       // On-demand Wi-Fi scan requested over BLE (provisioning).
-      if (!ble_off && wifi_sync::consume_scan_request()) {
+      if (wifi_sync::consume_scan_request()) {
         wifi_sync::run_scan();
         ble_service::tick();  // push the fresh results immediately
       }
 
-      if (wifi_allowed) {
-        uint64_t since_us = now_us - last_wifi_us;
-        uint64_t interval_us = (uint64_t)WIFI_SCAN_INTERVAL_SEC * 1000000ULL;
-        bool periodic_due = first_cycle ? true : (since_us >= interval_us);
-        bool triggered = wifi_sync::consume_immediate_sync_request();
-        if (periodic_due || triggered) {
-          first_cycle = false;
-          last_wifi_us = now_us;
-          wifi_sync::run_cycle();
-        }
+      uint64_t since_us = now_us - last_wifi_us;
+      uint64_t interval_us = (uint64_t)WIFI_SCAN_INTERVAL_SEC * 1000000ULL;
+      bool periodic_due = first_cycle ? true : (since_us >= interval_us);
+      bool triggered = wifi_sync::consume_immediate_sync_request();
+      if (periodic_due || triggered) {
+        first_cycle = false;
+        last_wifi_us = now_us;
+        wifi_sync::run_cycle();
       }
     }
 
@@ -513,20 +470,13 @@ static void connectivity_task(void *) {
     {
       // Defer past the deadline while a phone is connected rather than cutting
       // the session off; the rest happens as soon as it disconnects.
-      // Only ever rest a radio that is allowed to be on. radio_on() ends with
-      // WiFi.mode(WIFI_STA), so without this a forced rest would
-      // bring Wi-Fi up during the C3's BLE-only config window, or in boot-loop
-      // BLE-only mode — defeating the handoff this build exists to enforce and
-      // putting both radios on the air together, which is the coexistence crash
-      // it is there to avoid.
-      if (wifi_allowed && force_radio_rest &&
-          (ble_off || !ble_service::is_connected())) {
+      // Only ever rest a radio that is allowed to be on: radio_on() ends with
+      // WiFi.mode(WIFI_STA), which would bring Wi-Fi up in BLE-only mode.
+      if (wifi_allowed && force_radio_rest && !ble_service::is_connected()) {
         force_radio_rest = false;
         const uint32_t rest_dur = STUCK_WIFI_OFF_SEC;
         LOG_PRINTF("[health] radio rest: off-air for %u s\n", (unsigned)rest_dur);
-        // Only touch BLE while it is still up. After the config-window handoff
-        // (ble_off) the controller is shut down and these would be meaningless.
-        if (!ble_off) ble_service::pause_advertising();
+        ble_service::pause_advertising();
         wifi_sync::radio_off();
 
         // Sleep the window out in 1 s slices so the task WDT keeps being fed and
@@ -538,7 +488,7 @@ static void connectivity_task(void *) {
         }
 
         wifi_sync::radio_on();
-        if (!ble_off) ble_service::resume_advertising();
+        ble_service::resume_advertising();
         LOG_PRINTLN("[health] radio rest over — reassociating");
 
         // Don't wait out the rest of the normal WIFI_SCAN_INTERVAL_SEC tick;
@@ -564,8 +514,9 @@ static void connectivity_task(void *) {
     // no uptime guard.
     {
       uint32_t since_post = wifi_sync::seconds_since_last_successful_post();
-      if (!wifi_sync::is_associated() || since_post == UINT32_MAX) {
-        stuck_wifi_sec = 0;        // offline, or nothing posted yet this boot
+      if (!wifi_sync::is_associated() || since_post == UINT32_MAX ||
+          wifi_sync::auth_blocked()) {
+        stuck_wifi_sec = 0;        // offline, key refused, or nothing posted yet this boot
         stuck_rest_tried = false;
       } else if (since_post < last_since_post) {
         stuck_wifi_sec = 0;        // a POST just landed
@@ -595,9 +546,8 @@ static void connectivity_task(void *) {
       health::restart("stuck_wifi");
     }
 
-    // Stuck-BLE watchdog only applies while BLE is meant to be alive. After the
-    // intentional handoff shutdown, BLE is off by design — don't reboot on it.
-    if (!ble_off) {
+    // Stuck-BLE watchdog: BLE is meant to be alive for the whole run.
+    {
       uint64_t since_ble_us = time_source::monotonic_us() - last_ble_alive_us;
       if (since_ble_us / 1000000ULL > STUCK_BLE_REBOOT_SEC) {
         LOG_PRINTF("[health] stuck-ble watchdog: %llu s since BLE was alive, restarting\n",
@@ -665,7 +615,7 @@ static void connectivity_task(void *) {
         // sync cycle) still fires later in the window instead of skipping the
         // night entirely.
         if (in_window && win_min >= s_target_min &&
-            (ble_off || !ble_service::is_connected()) &&
+            !ble_service::is_connected() &&
             !wifi_sync::is_radio_busy()) {
           // Record the day BEFORE restarting, or the new boot would land back
           // inside the window and reboot again.

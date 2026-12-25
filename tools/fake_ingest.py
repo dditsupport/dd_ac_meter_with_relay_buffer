@@ -8,14 +8,16 @@ so the firmware can exercise its truncate-on-ACK path.
 Usage:
     python3 tools/fake_ingest.py            # listens on 0.0.0.0:8080
     python3 tools/fake_ingest.py --port 9000
-    python3 tools/fake_ingest.py --token <token>   # require X-Device-Token
+    python3 tools/fake_ingest.py --token <token>   # require this key
 
-Point the firmware at this server by editing INGEST_URL in
-firmware/esp32.supermini_ds1307_ac_energy_meter/config.h to:
-    http://<laptop-ip>:8080/ingest
+Point the firmware at this server by setting INGEST_HOST_DEFAULT in
+firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/config.h to:
+    http://<laptop-ip>:8080
 (use http, not https, for the stub).
 """
 import argparse
+import hashlib
+import hmac
 import json
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -38,14 +40,17 @@ class IngestHandler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not_found"})
             return
 
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b""
+
         if self.server_token:
-            sent = self.headers.get("X-Device-Token", "")
-            if sent != self.server_token:
+            mac = self.headers.get("X-Device-Mac", "")
+            want = hmac.new(self.server_token.encode(),
+                            mac.encode() + b"\n" + raw, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(want, self.headers.get("X-Device-Sign", "")):
                 self._send(401, {"ok": False, "error": "unauthorized"})
                 return
 
-        length = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(length) if length > 0 else b""
         try:
             doc = json.loads(raw.decode("utf-8"))
         except Exception as exc:
@@ -93,7 +98,7 @@ def main():
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--token", default=None,
-                        help="If set, require this value in X-Device-Token.")
+                        help="If set, require uploads signed with this key.")
     parser.add_argument("--log-interval", type=int, default=0,
                         help="If >0, include log_interval_sec in each response "
                              "so the device adjusts its logging cadence. "
@@ -105,7 +110,7 @@ def main():
     server = HTTPServer((args.host, args.port), IngestHandler)
     print(f"[ingest] listening on http://{args.host}:{args.port}/ingest")
     if args.token:
-        print(f"[ingest] requiring X-Device-Token={args.token!r}")
+        print(f"[ingest] requiring key {args.token!r}")
     if args.log_interval > 0:
         print(f"[ingest] pushing log_interval_sec={args.log_interval} in each response")
     try:
