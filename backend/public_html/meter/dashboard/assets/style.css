@@ -481,7 +481,7 @@ table.grid input, table.grid select { max-width: 100%; min-width: 0; }
   .card > table.grid { display: block; overflow-x: auto; white-space: nowrap; }
 
   /* Meter readings: four narrow columns fit a phone, so keep it a real
-     table at full width (no sideways scroll hiding End / Generated). */
+     table at full width (no sideways scroll hiding End / Consumed). */
   .card > table.grid.readings { display: table; white-space: normal; }
   table.grid.readings th, table.grid.readings td { padding: 0.5rem 0.3rem; }
   table.grid.readings th { font-size: 0.68rem; letter-spacing: 0.02em; }
