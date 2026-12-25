@@ -564,8 +564,9 @@ static void connectivity_task(void *) {
     // no uptime guard.
     {
       uint32_t since_post = wifi_sync::seconds_since_last_successful_post();
-      if (!wifi_sync::is_associated() || since_post == UINT32_MAX) {
-        stuck_wifi_sec = 0;        // offline, or nothing posted yet this boot
+      if (!wifi_sync::is_associated() || since_post == UINT32_MAX ||
+          wifi_sync::auth_blocked()) {
+        stuck_wifi_sec = 0;        // offline, key refused, or nothing posted yet this boot
         stuck_rest_tried = false;
       } else if (since_post < last_since_post) {
         stuck_wifi_sec = 0;        // a POST just landed

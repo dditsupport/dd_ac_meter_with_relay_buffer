@@ -16,18 +16,16 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
+#include <esp_mac.h>
+#include <mbedtls/md.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <esp_wifi.h>        // esp_wifi_set_country_code, wifi_ap_record_t
 #include "log_serial.h"
 
-// TODO: HMAC payload signing as a future hardening step. For v1, the only auth
-// is the X-Device-Token header. Cert pinning is also TODO; we use setInsecure()
-// to accept any server cert because the device speaks to a single endpoint
-// configured at flash time and the token is the bearer credential.
-//
-// To enable cert pinning later: replace setInsecure() with setCACert(rootCA)
-// and bundle the root cert as a PROGMEM blob in config.h.
+// Uploads are signed with the API key (see DEVICE_TOKEN in config.h), which works
+// the same over http and https. If the host is set to https, setInsecure()
+// accepts any server certificate.
 
 namespace wifi_sync {
 
@@ -76,6 +74,12 @@ static volatile uint8_t s_last_disc_reason = 0;
 static uint32_t s_wifi_fail_count  = 0;   // connect cycles that got no link
 static uint8_t  s_wifi_fail_reason = 0;   // reason of the latest such failure
 static uint32_t s_post_fail_count  = 0;   // uploads the server did not accept
+
+// Refused-key back-off, see AUTH_FAIL_LIMIT in config.h. Connectivity task only;
+// the BLE task asks for a reset through the flag.
+static uint32_t      s_auth_fails       = 0;   // refusals in a row
+static uint64_t      s_auth_last_us     = 0;   // when the latest one came
+static volatile bool s_auth_clear       = false;
 
 static const char *disc_reason_text(uint8_t r) {
   switch (r) {
@@ -442,7 +446,44 @@ static StaticJsonDocument<16384> s_post_doc;
 // task calls post_batch(), so this single owner needs no locking.
 static char s_post_body[POST_BODY_BUF_BYTES];
 
+// Wi-Fi STA MAC as 12 lowercase hex digits, the same MAC device_id is made from.
+static void mac_hex(char out[13]) {
+  uint8_t m[6] = {0};
+  esp_read_mac(m, ESP_MAC_WIFI_STA);
+  snprintf(out, 13, "%02x%02x%02x%02x%02x%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+
+// HMAC-SHA256(DEVICE_TOKEN, mac + "\n" + body) as lowercase hex.
+static bool sign_body(const char *mac, const char *body, size_t len, char out[65]) {
+  uint8_t h[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  bool ok =
+      mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1) == 0 &&
+      mbedtls_md_hmac_starts(&ctx, (const uint8_t *)DEVICE_TOKEN, strlen(DEVICE_TOKEN)) == 0 &&
+      mbedtls_md_hmac_update(&ctx, (const uint8_t *)mac, strlen(mac)) == 0 &&
+      mbedtls_md_hmac_update(&ctx, (const uint8_t *)"\n", 1) == 0 &&
+      mbedtls_md_hmac_update(&ctx, (const uint8_t *)body, len) == 0 &&
+      mbedtls_md_hmac_finish(&ctx, h) == 0;
+  mbedtls_md_free(&ctx);
+  if (!ok) return false;
+  for (int i = 0; i < 32; ++i) snprintf(out + 2 * i, 3, "%02x", h[i]);
+  return true;
+}
+
+bool auth_blocked() { return s_auth_fails >= AUTH_FAIL_LIMIT; }
+void clear_auth_block() { s_auth_clear = true; }
+
 static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
+  if (s_auth_clear) {
+    s_auth_clear = false;
+    s_auth_fails = 0;
+  }
+  if (auth_blocked() && time_source::monotonic_us() - s_auth_last_us <
+                            (uint64_t)AUTH_RETRY_SEC * 1000000ULL) {
+    return false;   // the server keeps refusing the key; wait for the next slot
+  }
+
   // Collect up to SYNC_BATCH_SIZE rows with seq <= snapshot_seq.
   StaticJsonDocument<16384> &doc = s_post_doc;
   doc.clear();
@@ -631,6 +672,14 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
   }
   serializeJson(doc, s_post_body, sizeof(s_post_body));
 
+  char mac[13], sign[65];
+  mac_hex(mac);
+  if (!sign_body(mac, s_post_body, body_len, sign)) {
+    s_post_fail_count++;
+    LOG_PRINTLN("[wifi] could not sign the upload — retrying next cycle");
+    return false;
+  }
+
   // The client and HTTPClient live in an explicit scope so their destructors run
   // BEFORE the heap is measured below. Without that the "free heap" reading was
   // taken while the live TLS session still held its buffers — on this board that
@@ -664,14 +713,15 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
     if (is_https) {
       ok = http.begin(client, url);
     } else {
-      ok = http.begin(url);  // plain HTTP for bench stub
+      ok = http.begin(url);
     }
     if (!ok) {
       LOG_PRINTLN("[wifi] http.begin failed");
       return false;
     }
     http.addHeader("Content-Type", "application/json");
-    http.addHeader("X-Device-Token", DEVICE_TOKEN);
+    http.addHeader("X-Device-Mac", mac);
+    http.addHeader("X-Device-Sign", sign);
 #if HEAP_TRACE_POST
     hb[1] = esp_get_free_heap_size();   // begin() + headers
 #endif
@@ -752,6 +802,14 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
   if (code != 200) {
     s_post_fail_count++;
     LOG_PRINTF("[wifi] POST failed: code=%d body=%s\n", code, resp.c_str());
+    if (code == 401 || code == 403 || code == 429) {
+      s_auth_fails++;
+      s_auth_last_us = time_source::monotonic_us();
+      if (auth_blocked()) {
+        LOG_PRINTF("[wifi] key refused %u times — next try in %u min\n",
+                   (unsigned)s_auth_fails, (unsigned)(AUTH_RETRY_SEC / 60));
+      }
+    }
     return false;
   }
   // Relay config arrives as relay_channels[] (one entry here: ch 1). The
@@ -787,6 +845,7 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
   if (acked == 0) acked = max_in_batch;
   out_acked_seq = acked;
   s_last_successful_post_us = time_source::monotonic_us();
+  s_auth_fails = 0;
 
   // Optional: server-pushed logging cadence. Lets ops change the 15-min
   // default to anything between 60 s and 86400 s without reflashing. Values

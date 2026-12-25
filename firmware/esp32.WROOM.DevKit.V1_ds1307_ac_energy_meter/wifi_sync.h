@@ -54,6 +54,13 @@ uint32_t seconds_since_last_successful_post();
 // deferring alone cannot recover a fragmented heap, only a reboot can.
 uint32_t consecutive_low_heap_cycles();
 
+// True while uploads are held back because the server keeps refusing the key
+// (AUTH_FAIL_LIMIT). Reassociating or rebooting cannot fix that, so the
+// stuck-Wi-Fi escalation ignores this time.
+bool auth_blocked();
+// Try again on the next cycle: the server address was changed over BLE.
+void clear_auth_block();
+
 // True while the station is actually associated with an AP. The stuck-Wi-Fi
 // escalation in the connectivity task gates on this so that ordinary offline
 // time — no AP in range — is never mistaken for a wedged radio.

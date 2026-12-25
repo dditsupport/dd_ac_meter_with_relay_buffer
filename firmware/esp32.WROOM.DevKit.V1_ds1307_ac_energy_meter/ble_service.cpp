@@ -299,7 +299,7 @@ class AckCallbacks : public NimBLECharacteristicCallbacks {
   }
 };
 
-// Server Config: write JSON {"host":"https://ac.aromen.biz"} to update the
+// Server Config: write JSON {"host":"http://ac.aromen.biz"} to update the
 // backend hostname. Path stays hardcoded in INGEST_PATH. Response is
 // surfaced via the next Device Info read (ingest_host field).
 class ServerCfgCallbacks : public NimBLECharacteristicCallbacks {
@@ -317,11 +317,12 @@ class ServerCfgCallbacks : public NimBLECharacteristicCallbacks {
       LOG_PRINTLN("[ble] server_cfg empty host, ignored");
       return;
     }
-    // If user gave bare hostname without scheme, assume https.
+    // If user gave bare hostname without scheme, assume http (see config.h).
     if (!host.startsWith("http://") && !host.startsWith("https://")) {
-      host = "https://" + host;
+      host = "http://" + host;
     }
     if (storage::set_ingest_host(host)) {
+      wifi_sync::clear_auth_block();
       LOG_PRINTF("[ble] ingest host updated: %s\n", host.c_str());
     } else {
       LOG_PRINTLN("[ble] ingest host save failed");

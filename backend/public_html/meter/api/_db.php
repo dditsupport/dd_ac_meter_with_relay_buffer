@@ -415,12 +415,59 @@ function json_body(): array {
     return is_array($doc) ? $doc : [];
 }
 
-/* ---------- Device auth (X-Device-Token) ---------- */
-function require_device_auth(): void {
-    $sent = $_SERVER['HTTP_X_DEVICE_TOKEN'] ?? '';
-    if (!hash_equals(DEVICE_TOKEN, $sent)) {
-        json_response(401, ['ok' => false, 'error' => 'unauthorized']);
+/* ---------- Device auth ---------- */
+// Firmware that predates signed uploads (Super Mini, WROOM before 2.6.0) sends
+// the key itself in X-Device-Token. Once every device signs, set this to false in
+// secrets.php so the bare key is no longer accepted.
+if (!defined('ALLOW_PLAIN_DEVICE_TOKEN')) define('ALLOW_PLAIN_DEVICE_TOKEN', true);
+
+// Refused uploads allowed per IP address in one window; after that, 429.
+const AUTH_FAIL_MAX        = 10;
+const AUTH_FAIL_WINDOW_SEC = 900;
+
+/**
+ * MAC of a correctly signed upload (12 lowercase hex digits), or null.
+ * X-Device-Sign = hex HMAC-SHA256(DEVICE_TOKEN, X-Device-Mac + "\n" + raw body).
+ * The MAC is public, so it only says WHICH device; the key proves it.
+ */
+function signed_device_mac(): ?string {
+    $mac  = (string)($_SERVER['HTTP_X_DEVICE_MAC']  ?? '');
+    $sign = (string)($_SERVER['HTTP_X_DEVICE_SIGN'] ?? '');
+    if (!preg_match('/^[0-9a-f]{12}$/D', $mac) || $sign === '') return null;
+    $want = hash_hmac('sha256', $mac . "\n" . (string)file_get_contents('php://input'), DEVICE_TOKEN);
+    return hash_equals($want, $sign) ? $mac : null;
+}
+
+/**
+ * Refuse an unauthorized upload: count it against the sender's IP and answer
+ * $code, or 429 once the IP is over the limit. Never called for a valid upload,
+ * so one wrongly set-up meter cannot block the others behind the same router.
+ */
+function refuse_device(int $code, string $error): never {
+    try {
+        $pdo = db();
+        $pdo->prepare(
+            'INSERT INTO ed_auth_fail (ip, window_start, fails, last_mac) VALUES (?, NOW(), 1, ?)
+             ON DUPLICATE KEY UPDATE
+               fails        = IF(window_start < NOW() - INTERVAL ' . AUTH_FAIL_WINDOW_SEC . ' SECOND, 1, fails + 1),
+               window_start = IF(fails = 1, NOW(), window_start),
+               last_mac     = VALUES(last_mac)'
+        )->execute([client_ip(), substr((string)preg_replace('/[^0-9a-f]/', '', (string)($_SERVER['HTTP_X_DEVICE_MAC'] ?? '')), 0, 12)]);
+        $st = $pdo->prepare(
+            'SELECT fails, ' . AUTH_FAIL_WINDOW_SEC . ' - TIMESTAMPDIFF(SECOND, window_start, NOW()) AS wait_sec
+               FROM ed_auth_fail WHERE ip = ?'
+        );
+        $st->execute([client_ip()]);
+        $r = $st->fetch();
+        $pdo->exec('DELETE FROM ed_auth_fail WHERE window_start < NOW() - INTERVAL 30 DAY LIMIT 100');
+    } catch (Throwable $e) {
+        $r = null;   // DB without migration 017: refuse, but without a limit
     }
+    if ($r && (int)$r['fails'] > AUTH_FAIL_MAX) {
+        header('Retry-After: ' . max(1, (int)$r['wait_sec']));
+        json_response(429, ['ok' => false, 'error' => 'too_many_attempts']);
+    }
+    json_response($code, ['ok' => false, 'error' => $error]);
 }
 
 /* ---------- Browser sessions ---------- */

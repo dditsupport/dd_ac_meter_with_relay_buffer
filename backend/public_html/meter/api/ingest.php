@@ -1,7 +1,8 @@
 <?php
 // Device-facing ingest endpoint. Accepts two auth modes:
-//   1. X-Device-Token header (the shared DEVICE_TOKEN constant). The firmware
-//      uses this — it's the only secret a headless ESP32 can hold.
+//   1. Signed upload: X-Device-Mac + X-Device-Sign, made with the shared
+//      DEVICE_TOKEN key (see signed_device_mac()). WROOM firmware 2.6.0+. Older
+//      firmware sends the key itself in X-Device-Token.
 //   2. Cookie session + X-CSRF header. The Android app uses this when
 //      relaying rows it pulled off a device over BLE, so the phone never
 //      needs to know the global device token.
@@ -18,13 +19,16 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_response(405, ['ok' => false, 'error' => 'method_not_allowed']);
 }
 
-// Try device-token first (firmware path); fall back to session+CSRF (app
+// Try the device key first (firmware path); fall back to session+CSRF (app
 // relay path). Either is sufficient; rejecting only if both fail.
-$device_token_ok = hash_equals(DEVICE_TOKEN, (string)($_SERVER['HTTP_X_DEVICE_TOKEN'] ?? ''));
+$signed_mac      = signed_device_mac();
+$device_token_ok = $signed_mac !== null
+    || (ALLOW_PLAIN_DEVICE_TOKEN
+        && hash_equals(DEVICE_TOKEN, (string)($_SERVER['HTTP_X_DEVICE_TOKEN'] ?? '')));
 $session_user    = $device_token_ok ? null : current_user();
 if (!$device_token_ok) {
     if (!$session_user) {
-        json_response(401, ['ok' => false, 'error' => 'unauthorized']);
+        refuse_device(401, 'unauthorized');
     }
     // CSRF token must match for state-changing session-authenticated calls.
     $sent_csrf = $_SERVER['HTTP_X_CSRF'] ?? '';
@@ -82,6 +86,13 @@ if ($device_id === '' || $current_bid <= 0) {
 if (!preg_match('/^[A-Za-z0-9_\-:.]{1,32}$/', $device_id)) {
     log_ingest(substr($device_id, 0, 32), 0, 0, 'bad_device_id', null);
     json_response(400, ['ok' => false, 'error' => 'bad_device_id']);
+}
+
+// A signed upload may only write to its own device: the id is "meter-" plus the
+// last three bytes of the MAC (firmware identity.cpp).
+if ($signed_mac !== null && $device_id !== 'meter-' . substr($signed_mac, 6)) {
+    log_ingest($device_id, count($readings), 0, 'mac_mismatch', 'mac=' . $signed_mac);
+    refuse_device(403, 'mac_mismatch');
 }
 
 $pdo = db();

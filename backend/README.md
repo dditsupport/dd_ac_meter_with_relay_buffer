@@ -118,7 +118,8 @@ backend/
    and (optionally) delete `bootstrap.php` from the server.
 
 6. **Point a device** — confirm `INGEST_HOST_DEFAULT` (firmware
-   `config.h`) is `https://ac.aromen.biz` or push a different value via
+   `config.h`) is `http://ac.aromen.biz` (WROOM; `https://` on the
+   Super Mini) or push a different value via
    BLE. Power on the ESP32; within ~30 s its heartbeat POST lands and
    the device auto-registers. Then Admin → Devices to bind it to a user.
 
@@ -128,7 +129,11 @@ backend/
 
 | Method | URL | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/ingest.php` | `X-Device-Token` | data ingest |
+| POST | `/api/ingest.php` | `X-Device-Mac` + `X-Device-Sign` (older firmware: `X-Device-Token`) | data ingest |
+
+`X-Device-Sign` is hex HMAC-SHA256(`DEVICE_TOKEN`, mac + `"\n"` + raw body); the
+key itself is never sent, and the MAC must match the `device_id`. More than 10
+refused uploads from one IP address in 15 minutes get `429` (migration 017).
 
 Request shape: per spec §3.5, plus `Hz` per reading. Response:
 

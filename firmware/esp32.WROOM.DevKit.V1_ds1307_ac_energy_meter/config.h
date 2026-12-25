@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.5.2"
+#define FW_VERSION              "2.6.0"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -18,14 +18,20 @@
 //                         backend is expected to keep this stable.
 // Full URL = NVS host (or INGEST_HOST_DEFAULT) + INGEST_PATH.
 //
-// To switch backend hostnames at runtime, write {"host":"https://newdomain.com"}
+// Plain HTTP on purpose: a TLS handshake transiently takes 45-48 KB, which left
+// this board 2-6 KB free on every upload (see HEAP_MIN_FREE_BYTES). Uploads are
+// signed instead (see DEVICE_TOKEN). Only the device uses HTTP; the website and
+// the Android app stay on HTTPS. https:// still works here if ever needed.
+//
+// To switch backend hostnames at runtime, write {"host":"http://newdomain.com"}
 // from the companion app — no reflash needed.
-#define INGEST_HOST_DEFAULT     "https://ac.aromen.biz"
+#define INGEST_HOST_DEFAULT     "http://ac.aromen.biz"
 #define INGEST_PATH             "/api/ingest.php"
-// Shared secret sent as the X-Device-Token header on every ingest POST. The
-// backend compares it with hash_equals() against the DEVICE_TOKEN constant in
-// secrets.php, so the two MUST match exactly — change one and every device's
-// POSTs start coming back 401 until the other is changed too.
+// API key. It is never sent: each POST carries the Wi-Fi MAC (X-Device-Mac) and
+// HMAC-SHA256(key, mac + "\n" + body) in hex (X-Device-Sign), so it cannot be
+// read off the network. The backend checks the signature against DEVICE_TOKEN in
+// secrets.php and that the MAC belongs to the device_id, so the two keys MUST
+// match exactly — change one and every POST comes back 401 until both agree.
 #define DEVICE_TOKEN            "hs2AfGYZqZSFbb_rp-t3zy_I_rXb5TJISpn6Okih4pg"
 
 // ---------- Wi-Fi (optional bench-test fallback) ----------
@@ -108,6 +114,12 @@
 // timeout. A handshake that fails fast just retries next cycle, costing one
 // sync interval; one that runs long costs a reboot.
 #define TCP_CONNECT_TIMEOUT_MS  5000
+
+// When the server refuses the key (401 / 403 / 429) this many times in a row,
+// try only once per AUTH_RETRY_SEC instead of every cycle. Rows stay buffered.
+// Cleared by an accepted upload, a restart, or a new server address from the app.
+#define AUTH_FAIL_LIMIT         3
+#define AUTH_RETRY_SEC          3600
 #define TLS_HANDSHAKE_TIMEOUT_S 8
 
 // Wi-Fi TX power, in quarter-dBm units — the ESP32 wifi_power_t enum values are

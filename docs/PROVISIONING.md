@@ -218,10 +218,10 @@ These are documented now and will be addressed in a later session:
 - **No BLE bonding/pairing** in v1 — anyone in range can read buffered
   readings and write Wi-Fi credentials. Acceptable for a single-user
   bench device; not acceptable for any deployment.
-- **`setInsecure()` on HTTPS** — the firmware accepts any server certificate
-  presented for `INGEST_URL`. The `X-Device-Token` header is the only
-  authentication. Cert pinning (PROGMEM root CA) is a TODO in
-  `wifi_sync.cpp`.
-- **No HMAC payload signing** — a hostile Wi-Fi network can capture the
-  token and replay POSTs. The server's `(device_id, seq)` upsert key
-  bounds the damage but doesn't prevent it.
+- **WROOM 2.6.0+ uploads over plain HTTP**, signed with the API key and the MAC,
+  so the key is never on the network and readings cannot be altered. They can be
+  read, a captured upload can be sent again (the `(device_id, seq)` key makes that
+  harmless for readings), and the server's reply is not signed.
+- **Super Mini and older WROOM firmware** send the key itself in `X-Device-Token`
+  over HTTPS with `setInsecure()`, which accepts any server certificate. Do not
+  point these at an `http://` host.
