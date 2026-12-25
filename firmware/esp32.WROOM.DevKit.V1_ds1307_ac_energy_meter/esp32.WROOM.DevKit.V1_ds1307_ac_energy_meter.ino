@@ -432,6 +432,9 @@ static void connectivity_task(void *) {
   uint32_t stuck_wifi_sec   = 0;
   uint32_t last_since_post  = UINT32_MAX;
   bool     stuck_rest_tried = false;
+  // True from our own radio rest until the link is back. That disconnect is
+  // part of the recovery, so it must not reset stuck_wifi_sec.
+  bool     rest_reconnecting = false;
   bool     force_radio_rest = false;
 
   for (;;) {
@@ -479,6 +482,7 @@ static void connectivity_task(void *) {
         LOG_PRINTF("[health] radio rest: off-air for %u s\n", (unsigned)rest_dur);
         ble_service::pause_advertising();
         wifi_sync::radio_off();
+        rest_reconnecting = true;
 
         // Sleep the window out in 1 s slices so the task WDT keeps being fed and
         // the sampling task keeps its slot. PZEM sampling and log writes are
@@ -515,7 +519,9 @@ static void connectivity_task(void *) {
     // no uptime guard.
     {
       uint32_t since_post = wifi_sync::seconds_since_last_successful_post();
-      if (!wifi_sync::is_associated() || since_post == UINT32_MAX ||
+      const bool associated = wifi_sync::is_associated();
+      if (associated) rest_reconnecting = false;
+      if ((!associated && !rest_reconnecting) || since_post == UINT32_MAX ||
           wifi_sync::auth_blocked() || storage::current_unsynced_count() == 0) {
         // Offline, key refused, nothing posted yet this boot, or nothing
         // waiting to be sent (the normal quiet time between readings).
@@ -524,9 +530,9 @@ static void connectivity_task(void *) {
       } else if (since_post < last_since_post) {
         stuck_wifi_sec = 0;        // a POST just landed
         stuck_rest_tried = false;
-      } else {
+      } else if (associated) {
         stuck_wifi_sec++;          // associated, readings waiting, nothing gets through
-      }
+      }                            // else: reconnecting after our own rest — hold
       last_since_post = since_post;
     }
 

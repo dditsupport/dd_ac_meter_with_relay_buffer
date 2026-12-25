@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.6.1"
+#define FW_VERSION              "2.6.2"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -322,7 +322,9 @@
 //     a fresh DHCP lease and DNS servers. A stale association that survives
 //     WL_CONNECTED is the usual cause, and this costs one sync interval instead
 //     of a reboot: uptime, boot_id and the buffered log all survive. 0 disables.
-//   STUCK_WIFI_REBOOT_SEC  — if reassociating did not help either, reboot.
+//   STUCK_WIFI_REBOOT_SEC  — if reassociating did not help either, reboot. The
+//     disconnect caused by the rest above holds the counter instead of
+//     resetting it; otherwise this step could never be reached.
 // A boot that has never posted at all is exempt from both, so a fresh or
 // unprovisioned device never reboots itself.
 #define STUCK_WIFI_REASSOC_SEC  600       // 10 min associated, readings unsent
