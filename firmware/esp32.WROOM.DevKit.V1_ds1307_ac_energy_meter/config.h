@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.6.0"
+#define FW_VERSION              "2.6.1"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -308,8 +308,11 @@
 // single catch-up POST of 67-72 rows. 14.7% of that device's rows arrived late,
 // mean 2.75 h.
 //
-// The counter now advances ONLY while WiFi.isConnected(), and resets whenever
-// the link drops or a POST lands. That matters in both directions: on a device
+// The counter now advances ONLY while WiFi.isConnected() AND readings are
+// waiting to be sent, and resets whenever the link drops, a POST lands or the
+// buffer is empty. (Without the second condition a log interval longer than
+// STUCK_WIFI_REASSOC_SEC rested the radio between every two healthy uploads.)
+// That matters in both directions: on a device
 // synced from a phone hotspot, ordinary offline time used to trip it and reboot
 // a perfectly healthy unit; and because it can no longer be tripped by being
 // offline, the thresholds are safe to make aggressive.
@@ -322,8 +325,8 @@
 //   STUCK_WIFI_REBOOT_SEC  — if reassociating did not help either, reboot.
 // A boot that has never posted at all is exempt from both, so a fresh or
 // unprovisioned device never reboots itself.
-#define STUCK_WIFI_REASSOC_SEC  600       // 10 min associated, nothing posted
-#define STUCK_WIFI_REBOOT_SEC   1800      // 30 min associated, nothing posted
+#define STUCK_WIFI_REASSOC_SEC  600       // 10 min associated, readings unsent
+#define STUCK_WIFI_REBOOT_SEC   1800      // 30 min associated, readings unsent
 #define STUCK_BLE_REBOOT_SEC    43200     // 12 h
 
 // ---------- Nightly scheduled reboot ----------
