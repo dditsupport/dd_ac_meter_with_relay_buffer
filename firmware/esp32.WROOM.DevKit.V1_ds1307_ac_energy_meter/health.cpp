@@ -1,5 +1,6 @@
 #include "health.h"
 #include "config.h"
+#include "relay.h"
 
 #include <esp_system.h>
 #include <esp_task_wdt.h>
@@ -117,6 +118,7 @@ void restart(const char *cause) {
     p.end();
   }
   delay(100);   // let the last log line leave the UART
+  relay::hold_for_restart();
   esp_restart();
 }
 

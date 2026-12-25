@@ -37,7 +37,17 @@ namespace relay {
 // not a persistent configuration change.
 enum class Mode : uint8_t { AUTO = 0, FORCE_ON = 1, FORCE_OFF = 2 };
 
+// Called early in setup(). After a restart without power loss, a relay that was
+// cut and latched starts cut again, so the AC gets no power in between. After a
+// power cut it starts de-energized (AC on) as before.
 void begin();
+
+// Freeze the pin at its current level through esp_restart() if the relay is cut
+// and latched; begin() lifts the freeze. Call right before restarting.
+void hold_for_restart();
+
+// De-energize (AC on). For fatal setup errors, where tick() never runs.
+void release();
 
 // Apply a freshly-fetched relay config. Caller passes the parsed schedule
 // (AC-allowed open hours) as a JSON-array string, plus the compressor watt
