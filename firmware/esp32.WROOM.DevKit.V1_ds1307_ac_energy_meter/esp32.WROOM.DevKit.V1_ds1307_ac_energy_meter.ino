@@ -427,7 +427,8 @@ static void connectivity_task(void *) {
   uint64_t last_ble_alive_us = time_source::monotonic_us();
   bool first_cycle = true;
   // Stuck-Wi-Fi escalation state (see the watchdog block below). Seconds spent
-  // ASSOCIATED without a successful POST; reset by a dropped link or a POST.
+  // ASSOCIATED with readings waiting and no successful POST; reset by a dropped
+  // link, a POST, or an empty buffer.
   uint32_t stuck_wifi_sec   = 0;
   uint32_t last_since_post  = UINT32_MAX;
   bool     stuck_rest_tried = false;
@@ -515,14 +516,16 @@ static void connectivity_task(void *) {
     {
       uint32_t since_post = wifi_sync::seconds_since_last_successful_post();
       if (!wifi_sync::is_associated() || since_post == UINT32_MAX ||
-          wifi_sync::auth_blocked()) {
-        stuck_wifi_sec = 0;        // offline, key refused, or nothing posted yet this boot
+          wifi_sync::auth_blocked() || storage::current_unsynced_count() == 0) {
+        // Offline, key refused, nothing posted yet this boot, or nothing
+        // waiting to be sent (the normal quiet time between readings).
+        stuck_wifi_sec = 0;
         stuck_rest_tried = false;
       } else if (since_post < last_since_post) {
         stuck_wifi_sec = 0;        // a POST just landed
         stuck_rest_tried = false;
       } else {
-        stuck_wifi_sec++;          // associated, and still nothing gets through
+        stuck_wifi_sec++;          // associated, readings waiting, nothing gets through
       }
       last_since_post = since_post;
     }
