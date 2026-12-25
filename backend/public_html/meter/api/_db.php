@@ -248,6 +248,67 @@ function store_device_diag(PDO $pdo, string $device_id, int $boot_id, int $uptim
     return true;
 }
 
+// A reading that took longer than this to arrive was waiting for a connection.
+// The device tries Wi-Fi every 2 minutes, so shorter waits are normal.
+const ONLINE_LATE_SEC = 600;
+
+/**
+ * Online / offline / silent periods since $since, oldest first, as
+ * [start epoch, end epoch, 'on' | 'off' | 'none'].
+ *
+ * A device cannot report that it is offline, so this is worked out afterwards:
+ * a reading stored much later than it was taken means the device was running but
+ * could not reach the server (Wi-Fi, internet or server down). 'none' means no
+ * readings at all: powered off, or offline right now and not yet caught up.
+ * Edges are accurate to about one logging interval.
+ */
+function device_online_periods(PDO $pdo, string $device_id, int $since, int $now): array {
+    $from = date('Y-m-d H:i:s', $since);
+    $on = $off = [];
+    // 'approx' rows are left out: their time is an estimate, so is their delay.
+    $st = $pdo->prepare(
+        "SELECT DISTINCT wall_time, ingested_at FROM ed_energy_readings
+          WHERE device_id = ? AND wall_time >= ? AND time_confidence = 'exact'"
+    );
+    $st->execute([$device_id, $from]);
+    while ($r = $st->fetch()) {
+        $taken  = strtotime($r['wall_time']);
+        $stored = strtotime($r['ingested_at']);
+        if ($stored - $taken > ONLINE_LATE_SEC) $off[$taken] = true;
+        else                                    $on[$taken]  = true;
+        $on[$stored] = true;
+    }
+    $st = $pdo->prepare('SELECT sampled_at FROM ed_device_diag_log WHERE device_id = ? AND sampled_at >= ?');
+    $st->execute([$device_id, $from]);
+    while ($r = $st->fetch()) $on[strtotime($r['sampled_at'])] = true;
+
+    $ev = [];
+    foreach ($off as $t => $_) if ($t <= $now) $ev[$t] = 'off';
+    foreach ($on  as $t => $_) if ($t <= $now) $ev[$t] = 'on';   // contact wins a tie
+    if (!$ev) return [];
+    ksort($ev);
+
+    $st = $pdo->prepare('SELECT log_interval_sec FROM ed_device_meta WHERE device_id = ?');
+    $st->execute([$device_id]);
+    $gap = (int)max(900, 2.5 * ((int)$st->fetchColumn() ?: 900));
+
+    // Each event's state holds until the next event, unless the silence is too long.
+    $out = [];
+    $add = static function (int $a, int $b, string $state) use (&$out): void {
+        if ($b <= $a) return;
+        $n = count($out) - 1;
+        if ($n >= 0 && $out[$n][2] === $state && $out[$n][1] === $a) $out[$n][1] = $b;
+        else $out[] = [$a, $b, $state];
+    };
+    $prev = null;
+    foreach ($ev as $t => $state) {
+        if ($prev !== null) $add($prev, $t, $t - $prev > $gap ? 'none' : $ev[$prev]);
+        $prev = $t;
+    }
+    $add($prev, $now, $now - $prev > $gap ? 'none' : $ev[$prev]);
+    return $out;
+}
+
 /* ---------- Continuous energy counter ----------
  * The PZEM's own Wh register is not continuous: it wraps to 0 past 9999.99 kWh,
  * drops to ~0 on an energy reset (BOOT long-press / app), and jumps to whatever

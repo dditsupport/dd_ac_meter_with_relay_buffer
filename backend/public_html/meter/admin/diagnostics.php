@@ -100,6 +100,20 @@ $rtc_points = array_map(static fn($d) => [
     'c' => $d['coincell_mv'] !== null ? (int)$d['coincell_mv'] / 1000 : null,
 ], $drift);
 
+// Online / offline periods, worked out from when each reading arrived.
+$online = [];
+if ($latest) {
+    try {
+        $online = device_online_periods($pdo, $device_id, strtotime($since), time());
+    } catch (Throwable $e) { /* the rest of the page still works */ }
+}
+$secs = ['on' => 0, 'off' => 0, 'none' => 0];
+foreach ($online as [$a, $b, $state]) $secs[$state] += $b - $a;
+$outages = array_reverse(array_filter($online, static fn($p) => $p[2] !== 'on'));
+$online_points = array_map(static fn($p) => [
+    'a' => date('Y-m-d\TH:i:s', $p[0]), 'b' => date('Y-m-d\TH:i:s', $p[1]), 's' => $p[2],
+], $online);
+
 $kb  = static fn($b): string => number_format((int)$b / 1024, 1);
 $dur = static function (int $s): string {
     if ($s < 3600)  return max(1, intdiv($s, 60)) . ' min';
@@ -189,6 +203,33 @@ $coin = $meta && $meta['coincell_mv'] !== null ? (int)$meta['coincell_mv'] : nul
   </section>
 
   <section class="card">
+    <h2 class="sec"><span class="badge tint-primary"><?= ui_icon('chart') ?></span><span class="t">Wi-Fi connection</span></h2>
+    <?php if ($online): ?>
+    <dl class="facts">
+      <div><dt>Online</dt><dd><?= $secs['on'] ? h($dur($secs['on'])) : '—' ?><?php if ($secs['on'] + $secs['off'] > 0): ?>
+        <span class="muted">(<?= number_format(floor(1000 * $secs['on'] / ($secs['on'] + $secs['off'])) / 10, 1) ?>% of running time)</span><?php endif; ?></dd></div>
+      <div><dt>Offline</dt><dd><?= $secs['off'] ? h($dur($secs['off'])) : 'None' ?></dd></div>
+      <div><dt>No readings</dt><dd><?= $secs['none'] ? h($dur($secs['none'])) : 'None' ?></dd></div>
+    </dl>
+    <div class="chart-box" style="height:170px;margin-top:0.9rem"><canvas id="c-online" role="img" aria-label="Online and offline periods over time; the periods are also listed below"></canvas></div>
+    <p class="muted" style="margin:0.7rem 0">Offline: the meter was running but its readings could not reach the server (Wi-Fi, internet or server down).
+      No readings: it was switched off, or it is offline now and has not caught up yet.
+      Times are accurate to about one logging interval, and gaps under <?= intdiv(ONLINE_LATE_SEC, 60) ?> minutes are not shown.</p>
+    <?php if ($outages): ?>
+    <div class="log" style="max-height:260px"><table class="grid">
+      <thead><tr><th>From</th><th>To</th><th>Length</th><th>State</th></tr></thead>
+      <tbody>
+      <?php foreach (array_slice($outages, 0, 100) as [$a, $b, $state]): ?>
+        <tr><td class="mono"><?= h(date('Y-m-d H:i', $a)) ?></td><td class="mono"><?= h(date('Y-m-d H:i', $b)) ?></td>
+          <td><?= h($dur($b - $a)) ?></td><td class="<?= $state === 'off' ? 'bad' : '' ?>"><?= $state === 'off' ? 'Offline' : 'No readings' ?></td></tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+    <?php endif; ?>
+    <?php else: ?><p class="muted">No reports in this range.</p><?php endif; ?>
+  </section>
+
+  <section class="card">
     <h2 class="sec"><span class="badge tint-secondary"><?= ui_icon('clock') ?></span><span class="t">RTC (DS1307)</span></h2>
     <dl class="facts">
       <div><dt>Status</dt><dd class="<?= $rtc[1] ?>"><?= h($rtc[0]) ?></dd></div>
@@ -262,6 +303,7 @@ $coin = $meta && $meta['coincell_mv'] !== null ? (int)$meta['coincell_mv'] : nul
 <script>
 const HEAP = <?= $json($heap) ?>;
 const RTC  = <?= $json($rtc_points) ?>;
+const ONLINE = <?= $json($online_points) ?>;
 let charts = [];
 function draw(){
   charts.forEach(c => c.destroy()); charts = [];
@@ -279,6 +321,28 @@ function draw(){
         plugins: { legend: { display: legend, position: 'bottom',
                    labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle' } } } } }));
   };
+  // One lane per state, so the state is readable without telling colours apart.
+  const lanes = { on: 'Online', off: 'Offline', none: 'No readings' };
+  const laneColor = { on: css('--primary'), off: css('--error'), none: css('--outline') };
+  const el = document.getElementById('c-online');
+  if (el) {
+    const when = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    charts.push(new Chart(el, { type: 'bar',
+      data: { labels: Object.values(lanes), datasets: [{
+        data: ONLINE.map(p => ({ x: [+new Date(p.a), +new Date(p.b)], y: lanes[p.s] })),
+        backgroundColor: ONLINE.map(p => laneColor[p.s]),
+        barThickness: 18, minBarLength: 3, borderRadius: 3, borderSkipped: false }] },
+      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'nearest', axis: 'xy', intersect: true },
+        scales: { x: { type: 'time', time: { unit: ONLINE.length && new Date(ONLINE[ONLINE.length - 1].b) - new Date(ONLINE[0].a) > 3 * 864e5 ? 'day' : 'hour',
+                                             displayFormats: { day: 'd MMM' } },
+                       min: ONLINE.length ? +new Date(ONLINE[0].a) : undefined,
+                       max: ONLINE.length ? +new Date(ONLINE[ONLINE.length - 1].b) : undefined,
+                       grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14 } },
+                  y: { type: 'category', border: { display: false } } },
+        plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: {
+          title: i => i.length ? i[0].raw.y : '', label: i => when(i.raw.x[0]) + ' – ' + when(i.raw.x[1]) } } } } }));
+  }
   const line = (label, data, color) => ({ label, data, borderColor: color, backgroundColor: color,
     borderWidth: 2, pointRadius: data.length > 60 ? 0 : 2, pointHitRadius: 8, tension: 0, spanGaps: true });
   const kb = k => HEAP.map(p => ({ x: p.t, y: +(p[k] / 1024).toFixed(1) }));
