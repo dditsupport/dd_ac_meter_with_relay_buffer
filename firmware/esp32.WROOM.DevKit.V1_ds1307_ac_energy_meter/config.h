@@ -89,7 +89,7 @@
 #define WIFI_MIN_AUTH           WIFI_AUTH_WPA_PSK
 // When a connect pinned to the scanned BSSID+channel fails, retry once unpinned
 // in the same cycle (1) or on the next cycle (0).
-// 1 on the dual-core WROOM: no coexistence problem, so a stale BSSID costs
+// 1: a stale BSSID costs
 // one extra WIFI_CONNECT_TIMEOUT_MS instead of a whole scan interval.
 #define WIFI_PIN_RETRY_SAME_CYCLE 1
 #define HTTP_TIMEOUT_MS         10000    // response read
@@ -128,25 +128,9 @@
 // storage.cpp) can use it as the NVS fallback.
 //
 // The WROOM DevKit is externally regulated and has a proper antenna, so it runs
-// at FULL power — no throttling needed. (The Super Mini has to be capped to ~11
-// dBm because its weak onboard LDO sags mid-TX-burst.) This is only the
+// at FULL power — no throttling needed. This is only the
 // fallback; the live value lives in NVS and is settable from the app.
 #define WIFI_TX_POWER_QDBM      78   // 19.5 dBm — full power
-
-// ---------- BLE / Wi-Fi radio sharing (WROOM: none needed) ----------
-// The dual-core WROOM has no BLE/Wi-Fi coexistence problem, so BOTH of the
-// single-radio workarounds used on the ESP32-C3 Super Mini are DISABLED here:
-//
-//   WIFI_PAUSE_BLE_DURING_SYNC 0 — do NOT stop advertising during a sync; BLE
-//     stays connectable throughout, so the app can talk to the device at any
-//     time (on the C3 this had to be 1 to avoid a coexistence crash).
-//   BLE_CONFIG_WINDOW_SEC      0 — no BLE->Wi-Fi handoff; BLE runs for the
-//     WHOLE session alongside Wi-Fi instead of only a 2-minute config window
-//     followed by ble_service::shutdown() (on the C3 this had to be 120).
-//
-// Set them non-zero only if a specific board turns out to need throttling.
-#define WIFI_PAUSE_BLE_DURING_SYNC 0
-#define BLE_CONFIG_WINDOW_SEC      0
 
 // ---------- Heap guard + heap watchdog (TLS POST) ----------
 // A TLS handshake needs one large CONTIGUOUS allocation for mbedTLS's record

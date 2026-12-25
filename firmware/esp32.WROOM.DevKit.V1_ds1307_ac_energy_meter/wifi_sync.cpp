@@ -9,7 +9,6 @@
 #include "relay.h"
 #include "pzem.h"
 #include "health.h"
-#include "ble_service.h"   // pause/resume advertising (disabled on WROOM)
 
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -1052,15 +1051,6 @@ bool run_cycle() {
   int32_t  d_idle  = s_heap_prev_cycle_end
                        ? (int32_t)h_start - (int32_t)s_heap_prev_cycle_end : 0;
 #endif
-  // Optionally quiet BLE for the cycle. On the dual-core WROOM this is DISABLED
-  // (WIFI_PAUSE_BLE_DURING_SYNC = 0): BLE and Wi-Fi coexist fine, so advertising
-  // keeps running throughout the sync and the app stays connectable. The hooks
-  // are retained so the guard can be flipped on if a board ever needs it.
-#if WIFI_PAUSE_BLE_DURING_SYNC
-  ble_service::pause_advertising();
-  delay(20);   // let the BLE controller settle off-air before we hit the radio
-#endif
-
   bool result = false;
   if (try_connect_known()) {
 #if HEAP_TRACE_CYCLE
@@ -1136,9 +1126,6 @@ bool run_cycle() {
     result = false;
   }
 
-#if WIFI_PAUSE_BLE_DURING_SYNC
-  ble_service::resume_advertising();
-#endif
   return result;
 }
 
