@@ -225,7 +225,7 @@ if ($selected !== '') {
       <span class="t">Meter readings per bar</span></h2>
     <p class="muted">The cumulative meter reading at the start and end of each
        energy bar &mdash; continued from the old meter's baseline, so it reads
-       like the physical meter. Generated = end &minus; start, and the newest end
+       like the physical meter. Consumed = end &minus; start, and the newest end
        reading is the Meter reading card above. All values in kWh.</p>
     <table class="grid readings">
       <thead><tr id="readings-head"></tr></thead>
@@ -468,10 +468,10 @@ function renderReadings(per, R){
   const lbl = (full, short) => `<span class="lbl-full">${full}</span><span class="lbl-short">${short}</span>`;
   headEl.innerHTML = (MULTI ? '<th>Meter</th>' : '') +
     `<th>${unitHead}</th>` +
-    `<th>${lbl('Generated (kWh)', 'Generated')}</th>` +
+    `<th>${lbl('Consumed (kWh)', 'Consumed')}</th>` +
     `<th>${lbl('Start reading (kWh)', 'Start')}</th>` +
     `<th>${lbl('End reading (kWh)', 'End')}</th>`;
-  // Total sits under Generated; keep the blank cells aligned with the header.
+  // Total sits under Consumed; keep the blank cells aligned with the header.
   footEl.innerHTML = (MULTI ? '<th></th>' : '') + '<th>Total</th>' +
     '<th id="readings-total">\u2014</th><th></th><th></th>';
 
@@ -607,7 +607,7 @@ async function loadRange(rangeKey){
       return [
         'Start reading: ' + r.s.toFixed(3) + ' kWh',
         'End reading: '   + r.e.toFixed(3) + ' kWh',
-        'Generated: '     + (r.y || 0).toFixed(3) + ' kWh',
+        'Consumed: '      + (r.y || 0).toFixed(3) + ' kWh',
       ];
     },
   });
