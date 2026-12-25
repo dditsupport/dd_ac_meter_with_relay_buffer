@@ -352,7 +352,7 @@ function energy_delta_wh(float $prev_wh, float $cur_wh, int $dt_sec): float {
  * Why a reading is physically impossible for a PZEM-004T-100A, or null when it
  * is plausible. A noisy UART link has delivered values like 6,170 V, 1.3 MW,
  * PF 9.999 and 243 Hz; stored as real rows they draw power spikes and fake
- * counter resets. Firmware 2.1.0 (Super Mini) / 2.3.0 (WROOM) already drop
+ * counter resets. Firmware 2.3.0 and later already drop
  * these on the device; this also protects older firmware. Same limits as the
  * firmware's PZEM_* constants in config.h — keep them in step.
  */
@@ -416,11 +416,6 @@ function json_body(): array {
 }
 
 /* ---------- Device auth ---------- */
-// Firmware that predates signed uploads (Super Mini, WROOM before 2.6.0) sends
-// the key itself in X-Device-Token. Once every device signs, set this to false in
-// secrets.php so the bare key is no longer accepted.
-if (!defined('ALLOW_PLAIN_DEVICE_TOKEN')) define('ALLOW_PLAIN_DEVICE_TOKEN', true);
-
 // Refused uploads allowed per IP address in one window; after that, 429.
 const AUTH_FAIL_MAX        = 10;
 const AUTH_FAIL_WINDOW_SEC = 900;

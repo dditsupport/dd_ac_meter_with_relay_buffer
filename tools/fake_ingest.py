@@ -10,9 +10,9 @@ Usage:
     python3 tools/fake_ingest.py --port 9000
     python3 tools/fake_ingest.py --token <token>   # require this key
 
-Point the firmware at this server by editing INGEST_URL in
-firmware/esp32.supermini_ds1307_ac_energy_meter/config.h to:
-    http://<laptop-ip>:8080/ingest
+Point the firmware at this server by setting INGEST_HOST_DEFAULT in
+firmware/esp32.WROOM.DevKit.V1_ds1307_ac_energy_meter/config.h to:
+    http://<laptop-ip>:8080
 (use http, not https, for the stub).
 """
 import argparse
@@ -44,12 +44,10 @@ class IngestHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length > 0 else b""
 
         if self.server_token:
-            # Signed (WROOM 2.6.0+), or the key itself (older firmware).
             mac = self.headers.get("X-Device-Mac", "")
             want = hmac.new(self.server_token.encode(),
                             mac.encode() + b"\n" + raw, hashlib.sha256).hexdigest()
-            signed = hmac.compare_digest(want, self.headers.get("X-Device-Sign", ""))
-            if not signed and self.headers.get("X-Device-Token", "") != self.server_token:
+            if not hmac.compare_digest(want, self.headers.get("X-Device-Sign", "")):
                 self._send(401, {"ok": False, "error": "unauthorized"})
                 return
 
@@ -100,7 +98,7 @@ def main():
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--token", default=None,
-                        help="If set, require uploads signed with (or carrying) this key.")
+                        help="If set, require uploads signed with this key.")
     parser.add_argument("--log-interval", type=int, default=0,
                         help="If >0, include log_interval_sec in each response "
                              "so the device adjusts its logging cadence. "

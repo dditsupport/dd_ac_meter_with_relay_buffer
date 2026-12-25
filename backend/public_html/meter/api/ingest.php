@@ -1,8 +1,7 @@
 <?php
 // Device-facing ingest endpoint. Accepts two auth modes:
 //   1. Signed upload: X-Device-Mac + X-Device-Sign, made with the shared
-//      DEVICE_TOKEN key (see signed_device_mac()). WROOM firmware 2.6.0+. Older
-//      firmware sends the key itself in X-Device-Token.
+//      DEVICE_TOKEN key (see signed_device_mac()). Needs firmware 2.6.0+.
 //   2. Cookie session + X-CSRF header. The Android app uses this when
 //      relaying rows it pulled off a device over BLE, so the phone never
 //      needs to know the global device token.
@@ -21,12 +20,9 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 // Try the device key first (firmware path); fall back to session+CSRF (app
 // relay path). Either is sufficient; rejecting only if both fail.
-$signed_mac      = signed_device_mac();
-$device_token_ok = $signed_mac !== null
-    || (ALLOW_PLAIN_DEVICE_TOKEN
-        && hash_equals(DEVICE_TOKEN, (string)($_SERVER['HTTP_X_DEVICE_TOKEN'] ?? '')));
-$session_user    = $device_token_ok ? null : current_user();
-if (!$device_token_ok) {
+$signed_mac   = signed_device_mac();
+$session_user = $signed_mac !== null ? null : current_user();
+if ($signed_mac === null) {
     if (!$session_user) {
         refuse_device(401, 'unauthorized');
     }
@@ -98,10 +94,9 @@ if ($signed_mac !== null && $device_id !== 'meter-' . substr($signed_mac, 6)) {
 $pdo = db();
 
 // Session-authed ingest is allowed only for devices the user already owns
-// or for unowned devices (first-time provisioning). Token-authed ingest
-// (the firmware path) skips this check because the shared DEVICE_TOKEN
-// implies physical possession.
-if (!$device_token_ok && $session_user) {
+// or for unowned devices (first-time provisioning). A signed upload
+// (the firmware path) skips this check: it can only write to its own device.
+if ($session_user) {
     $st = $pdo->prepare('SELECT owner_user_id FROM ed_energy_devices WHERE device_id = ?');
     $st->execute([$device_id]);
     $owner = $st->fetchColumn();

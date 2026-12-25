@@ -87,7 +87,7 @@ filename, so it is most likely the fabricator's job number.
 
 The file also references **`ESP12` / `ESP12E` / `ESP 12-Q`** footprints and a
 `SOCKET-28-3`. ESP-12 is an **ESP8266** module, whereas this project's firmware
-targets the ESP32-C3 Super Mini and the ESP32 WROOM DevKit V1 (see
+targets the ESP32 WROOM DevKit V1 (see
 `docs/PINOUT.md`). That is either a leftover library entry or a sign this
 layout predates the current MCU choice — worth confirming in DipTrace before
 anyone fabricates from it.
