@@ -344,6 +344,7 @@ static time_t s_rtc_drift_epoch = 0;
 // Last successful ingest POST timestamp (monotonic-us) for the stuck-Wi-Fi
 // watchdog. Sentinel 0 means "never since boot".
 static uint64_t s_last_post_us = 0;
+static uint64_t s_last_reached_us = 0;   // see seconds_since_server_reached()
 
 // Monotonic-us of the last NTP ATTEMPT, successful or not. Separate from
 // s_last_ntp_us (last SUCCESS) because the freshness gate keys off success, and
@@ -749,6 +750,12 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
   }
   // client + http destructed here.
 
+  // Any HTTP status, an error such as 500 included, or a read timeout (it
+  // connected, the answer was slow) proves the Wi-Fi link works.
+  if (code > 0 || code == HTTPC_ERROR_READ_TIMEOUT) {
+    s_last_reached_us = time_source::monotonic_us();
+  }
+
   // Per-POST heap accounting:
   //   pre  = free before the TLS session is built
   //   in   = free while it is live; pre-in (reported as tls) is what TLS costs
@@ -922,6 +929,11 @@ static bool post_batch(uint64_t snapshot_seq, uint64_t &out_acked_seq) {
 uint32_t seconds_since_last_successful_post() {
   if (s_last_post_us == 0) return UINT32_MAX;
   return (uint32_t)((time_source::monotonic_us() - s_last_post_us) / 1000000ULL);
+}
+
+uint32_t seconds_since_server_reached() {
+  if (s_last_reached_us == 0) return UINT32_MAX;
+  return (uint32_t)((time_source::monotonic_us() - s_last_reached_us) / 1000000ULL);
 }
 
 void begin() {

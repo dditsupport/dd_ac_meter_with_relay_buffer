@@ -48,6 +48,8 @@ void setup() {
 
   Serial.begin(115200);
   log_serial::init();
+  // First, so a relay that was cut before a restart is taken over at once.
+  relay::begin();
   // Give the serial monitor time to (re)attach after reset before the first
   // prints, so the boot banner isn't lost. The WROOM DevKit has a real USB-UART
   // bridge (so unlike the Super Mini's native USB-CDC it needs no enumeration
@@ -58,6 +60,7 @@ void setup() {
 
   g_state_mutex = xSemaphoreCreateMutex();
   if (!g_state_mutex) {
+    relay::release();   // a dead controller must leave the AC on
     LOG_PRINTLN("[fatal] state mutex alloc failed");
     while (true) delay(1000);
   }
@@ -66,6 +69,7 @@ void setup() {
   health::begin();
   if (!storage::begin()) {
     LOG_PRINTLN("[fatal] storage init failed; check flash");
+    relay::release();
     while (true) delay(1000);
   }
   pzem::begin();
@@ -137,7 +141,6 @@ void setup() {
   ble_service::begin();
   wifi_sync::begin();
   led::begin();
-  relay::begin();
 
   xTaskCreatePinnedToCore(sampling_task, "sampling",
                           SAMPLING_TASK_STACK, nullptr, SAMPLING_TASK_PRIO,
@@ -427,10 +430,10 @@ static void connectivity_task(void *) {
   uint64_t last_ble_alive_us = time_source::monotonic_us();
   bool first_cycle = true;
   // Stuck-Wi-Fi escalation state (see the watchdog block below). Seconds spent
-  // ASSOCIATED with readings waiting and no successful POST; reset by a dropped
-  // link, a POST, or an empty buffer.
+  // ASSOCIATED with readings waiting and the server not reached; reset by a
+  // dropped link, any reply from the server, or an empty buffer.
   uint32_t stuck_wifi_sec   = 0;
-  uint32_t last_since_post  = UINT32_MAX;
+  uint32_t last_since_reached = UINT32_MAX;
   bool     stuck_rest_tried = false;
   // True from our own radio rest until the link is back. That disconnect is
   // part of the recovery, so it must not reset stuck_wifi_sec.
@@ -512,13 +515,14 @@ static void connectivity_task(void *) {
     // Stuck-Wi-Fi accounting. This loop runs at 1 Hz, so the counter is in
     // seconds. It advances ONLY while the station is associated: a device with
     // no AP in range is not stuck, it is just offline, and counting that is what
-    // made the old watchdog reboot healthy units. Any POST landing drives
-    // seconds_since_last_successful_post() backwards, which is how a recovery is
-    // detected. A boot that has never posted is exempt, so a fresh or
-    // unprovisioned device never reboots itself — which is also why this needs
-    // no uptime guard.
+    // made the old watchdog reboot healthy units. Any reply from the server, an
+    // error such as 500 included, drives seconds_since_server_reached() backwards
+    // and resets the counter: the link works, so there is nothing to recover. A
+    // boot that has never posted is exempt, so a fresh or unprovisioned device
+    // never reboots itself — which is also why this needs no uptime guard.
     {
       uint32_t since_post = wifi_sync::seconds_since_last_successful_post();
+      uint32_t since_reached = wifi_sync::seconds_since_server_reached();
       const bool associated = wifi_sync::is_associated();
       if (associated) rest_reconnecting = false;
       if ((!associated && !rest_reconnecting) || since_post == UINT32_MAX ||
@@ -527,13 +531,13 @@ static void connectivity_task(void *) {
         // waiting to be sent (the normal quiet time between readings).
         stuck_wifi_sec = 0;
         stuck_rest_tried = false;
-      } else if (since_post < last_since_post) {
-        stuck_wifi_sec = 0;        // a POST just landed
+      } else if (since_reached < last_since_reached) {
+        stuck_wifi_sec = 0;        // the server just answered
         stuck_rest_tried = false;
       } else if (associated) {
         stuck_wifi_sec++;          // associated, readings waiting, nothing gets through
       }                            // else: reconnecting after our own rest — hold
-      last_since_post = since_post;
+      last_since_reached = since_reached;
     }
 
     // Escalation 1: reassociate. A stale association survives WL_CONNECTED, and
@@ -541,7 +545,7 @@ static void connectivity_task(void *) {
     // boot_id preserved. Only tried once per stuck episode.
 #if STUCK_WIFI_REASSOC_SEC > 0
     if (stuck_wifi_sec >= STUCK_WIFI_REASSOC_SEC && !stuck_rest_tried) {
-      LOG_PRINTF("[health] stuck-wifi: associated but no POST for %u s — forcing reassociation\n",
+      LOG_PRINTF("[health] stuck-wifi: associated but server not reached for %u s — forcing reassociation\n",
                  (unsigned)stuck_wifi_sec);
       stuck_rest_tried = true;
       force_radio_rest = true;
@@ -550,7 +554,7 @@ static void connectivity_task(void *) {
 
     // Escalation 2: reboot, if reassociating did not help either.
     if (stuck_wifi_sec >= STUCK_WIFI_REBOOT_SEC) {
-      LOG_PRINTF("[health] stuck-wifi watchdog: associated but no POST for %u s, restarting\n",
+      LOG_PRINTF("[health] stuck-wifi watchdog: associated but server not reached for %u s, restarting\n",
                  (unsigned)stuck_wifi_sec);
       health::restart("stuck_wifi");
     }

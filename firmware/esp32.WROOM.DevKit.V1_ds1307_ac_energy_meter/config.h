@@ -6,7 +6,7 @@
 // energized INSIDE the window. It also adds compressor-aware, fail-safe NC
 // cutoff (see the Relay output section). The backend uses this version to
 // warn about 1.x devices still running the old, inverted convention.
-#define FW_VERSION              "2.6.2"
+#define FW_VERSION              "2.6.3"
 
 // ---------- Backend ----------
 // The ingest endpoint URL is split into two parts:
@@ -309,8 +309,8 @@
 // mean 2.75 h.
 //
 // The counter now advances ONLY while WiFi.isConnected() AND readings are
-// waiting to be sent, and resets whenever the link drops, a POST lands or the
-// buffer is empty. (Without the second condition a log interval longer than
+// waiting to be sent, and resets whenever the link drops, the server answers
+// (an error such as 500 counts: the link works) or the buffer is empty. (Without the second condition a log interval longer than
 // STUCK_WIFI_REASSOC_SEC rested the radio between every two healthy uploads.)
 // That matters in both directions: on a device
 // synced from a phone hotspot, ordinary offline time used to trip it and reboot
@@ -327,8 +327,8 @@
 //     resetting it; otherwise this step could never be reached.
 // A boot that has never posted at all is exempt from both, so a fresh or
 // unprovisioned device never reboots itself.
-#define STUCK_WIFI_REASSOC_SEC  600       // 10 min associated, readings unsent
-#define STUCK_WIFI_REBOOT_SEC   1800      // 30 min associated, readings unsent
+#define STUCK_WIFI_REASSOC_SEC  600       // 10 min associated, server not reached
+#define STUCK_WIFI_REBOOT_SEC   1800      // 30 min associated, server not reached
 #define STUCK_BLE_REBOOT_SEC    43200     // 12 h
 
 // ---------- Nightly scheduled reboot ----------
@@ -473,6 +473,8 @@
 // until relay::begin() takes the pin. pinMode(OUTPUT) starts LOW, which is
 // already "off" with this wiring, so there is no glitch either. (Its DAC is
 // never enabled by this firmware.)
+// Exception: a restart without power loss while the relay is cut. The pin is held
+// through the restart and relay::begin() keeps it cut (see relay.h).
 #define PIN_RELAY               25
 #define RELAY_ACTIVE_HIGH       1
 

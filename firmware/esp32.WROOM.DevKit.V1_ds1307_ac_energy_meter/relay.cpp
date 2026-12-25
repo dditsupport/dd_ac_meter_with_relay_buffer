@@ -6,6 +6,9 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <time.h>
+#include <driver/gpio.h>
+#include <esp_attr.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
@@ -46,6 +49,26 @@ enum class SmState : uint8_t { ALLOWED, MONITORING, CUT_LATCHED };
 static SmState  s_sm            = SmState::ALLOWED;
 static uint64_t s_offhours_us   = 0;   // monotonic-us when off hours began
 
+// CUT_SAVED while the schedule has the relay cut and latched. RTC memory keeps
+// its contents through a restart but not a power cut, and costs no flash wear.
+static constexpr uint32_t CUT_SAVED = 0xAC0FF1CEu;
+RTC_NOINIT_ATTR static uint32_t s_saved_cut;
+
+// Was the relay cut and latched when the chip restarted? Only trusted if the
+// power stayed on; after power-up this memory holds random bits.
+static bool cut_before_restart() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_SW:
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+      return s_saved_cut == CUT_SAVED;
+    default:
+      return false;
+  }
+}
+
 static inline void write_pin(bool on) {
 #if RELAY_ACTIVE_HIGH
   digitalWrite(PIN_RELAY, on ? HIGH : LOW);
@@ -69,8 +92,10 @@ static const char *sm_str(SmState s) {
 
 void begin() {
   if (!s_sched_mtx) s_sched_mtx = xSemaphoreCreateMutex();
+  const bool was_cut = cut_before_restart();
   pinMode(PIN_RELAY, OUTPUT);
-  write_pin(false);  // fail-safe: de-energized = AC on at boot
+  write_pin(was_cut);   // otherwise fail-safe: de-energized = AC on at boot
+  gpio_hold_dis((gpio_num_t)PIN_RELAY);   // set by hold_for_restart()
 
   Preferences p;
   p.begin("relay", true);  // read-only first
@@ -81,11 +106,24 @@ void begin() {
   s_grace_min        = clamp_u32(p.getUInt("gm", RELAY_GRACE_MIN_DEFAULT),
                                  RELAY_GRACE_MIN_MIN, RELAY_GRACE_MIN_MAX);
   p.end();
-  s_sm          = SmState::ALLOWED;
+  // The first tick() still checks the schedule and clock, and restores the AC if
+  // it is open hours, the schedule is empty or the time is unknown.
+  s_sm          = was_cut ? SmState::CUT_LATCHED : SmState::ALLOWED;
   s_initialised = true;
+  if (was_cut) LOG_PRINTLN("[relay] was cut before the restart — staying cut");
   LOG_PRINTF("[relay] boot v=%u cw=%uW grace=%umin sched=%s\n",
                 (unsigned)s_version, (unsigned)s_compressor_watts,
                 (unsigned)s_grace_min, s_schedule_json.c_str());
+}
+
+void hold_for_restart() {
+  if (s_saved_cut == CUT_SAVED) gpio_hold_en((gpio_num_t)PIN_RELAY);
+}
+
+void release() {
+  write_pin(false);
+  s_sm        = SmState::ALLOWED;
+  s_saved_cut = 0;
 }
 
 void update_power(float watts, bool valid) {
@@ -262,8 +300,7 @@ static void restore_and_allow() {
   s_sm = SmState::ALLOWED;
 }
 
-void tick() {
-  if (!s_initialised) return;
+static void run_schedule() {
 
   // Manual override from the app takes precedence over the schedule and needs
   // no wall clock. FORCE_ON = energize (cut), FORCE_OFF = de-energize (AC on).
@@ -329,6 +366,13 @@ void tick() {
     default:
       break;   // stay de-energized until open hours resume
   }
+}
+
+void tick() {
+  if (!s_initialised) return;
+  run_schedule();
+  s_saved_cut = (s_mode == Mode::AUTO && s_sm == SmState::CUT_LATCHED && s_state)
+                    ? CUT_SAVED : 0;
 }
 
 }  // namespace relay
