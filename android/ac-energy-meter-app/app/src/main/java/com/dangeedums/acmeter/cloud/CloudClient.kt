@@ -133,6 +133,20 @@ class CloudClient(
             parameter("device_id", deviceId)
         }.body()
 
+    /**
+     * Public, no-auth check of a meter's BLE PIN. The server only answers right
+     * or wrong, so no cloud login is needed to open a registered meter. Throws
+     * when the server is unreachable or answers with an error page.
+     */
+    suspend fun bleUnlock(deviceId: String, pin: String): BleUnlockResponse =
+        http.submitForm(
+            url = "$baseUrl/api/ble_unlock.php",
+            formParameters = Parameters.build {
+                append("device_id", deviceId)
+                append("pin", pin)
+            },
+        ).body()
+
     /** Refresh the CSRF token using the existing session cookie. No-op if not logged in. */
     suspend fun refreshCsrf(): String? {
         val resp: CsrfResponse = runCatching {

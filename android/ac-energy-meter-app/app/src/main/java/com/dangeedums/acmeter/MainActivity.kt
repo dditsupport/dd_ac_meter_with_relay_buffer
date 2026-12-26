@@ -185,7 +185,6 @@ private fun NavGraphBuilder.devicesGraph(
                 onBack = { nav.popBackStack() },
                 onConfigureWifi   = { nav.navigate("device_wifi") },
                 onConfigureServer = { nav.navigate("device_server") },
-                onGoToCloud = { nav.navigateSingleTop("cloud") },
             )
         }
         composable("device_wifi") { entry ->

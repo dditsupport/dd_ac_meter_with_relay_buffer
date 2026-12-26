@@ -119,11 +119,12 @@ empty on purpose: each device is given its own site's Wi-Fi from the Android app
 At each site:
 
 1. Power on the device.
-2. In the app, sign in on the Cloud tab, then find the device by Bluetooth and
-   open it (a new device has the default PIN).
+2. In the app, find the device by Bluetooth and open it with its PIN (a new
+   device has the default PIN). No sign-in is needed for this; the first time on
+   each phone needs internet, to check the PIN.
 3. **Configure Wi-Fi** → scan → pick the site's network → type the password →
    wait for **Connected**.
-4. Register the device with the site's name.
+4. Register the device with the site's name (sign in on the Cloud tab first).
 5. Check on the dashboard that readings arrive.
 
 To change the Wi-Fi later, repeat step 3; the new network replaces the old one.

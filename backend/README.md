@@ -157,6 +157,8 @@ All require a session cookie (`meter_sess`) from POST `/api/login.php`.
 |---|---|---|---|
 | POST | `/api/login.php` | none | `{username,password}` → session |
 | GET/POST | `/api/logout.php` | any | clear session |
+| GET | `/api/ble_registered.php` | none | `device_id` → `{registered}`: does the app need a PIN for this meter |
+| POST | `/api/ble_unlock.php` | none | `{device_id,pin}` → `{unlocked}`. Checks the BLE PIN without returning it; more than 10 tries in 15 minutes per meter → 429 |
 | GET | `/api/devices.php` | session | list devices user can see |
 | GET | `/api/readings.php` | session | data points; query params: `device_id`, `from`, `to`, `aggregate=raw\|hourly\|daily\|monthly` |
 | GET | `/api/relay_state.php` | session | last-reported relay state of a device: `device_id` → `{on, mode, reported_at, interval}` |

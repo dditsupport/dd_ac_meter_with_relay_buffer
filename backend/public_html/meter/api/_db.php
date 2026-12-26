@@ -439,6 +439,21 @@ function signed_device_mac(): ?string {
  * so one wrongly set-up meter cannot block the others behind the same router.
  */
 function refuse_device(int $code, string $error): never {
+    $r = count_auth_fail(client_ip(), (string)($_SERVER['HTTP_X_DEVICE_MAC'] ?? ''));
+    if ($r && $r['fails'] > AUTH_FAIL_MAX) {
+        header('Retry-After: ' . $r['wait_sec']);
+        json_response(429, ['ok' => false, 'error' => 'too_many_attempts']);
+    }
+    json_response($code, ['ok' => false, 'error' => $error]);
+}
+
+/**
+ * Count one try under $key in ed_auth_fail: a client IP for refused uploads,
+ * "pin:<device_id>" for BLE PIN tries. Returns the tries in the current window
+ * and the seconds until it ends, or null if they could not be stored (DB
+ * without migration 017).
+ */
+function count_auth_fail(string $key, string $mac = ''): ?array {
     try {
         $pdo = db();
         $pdo->prepare(
@@ -447,22 +462,18 @@ function refuse_device(int $code, string $error): never {
                fails        = IF(window_start < NOW() - INTERVAL ' . AUTH_FAIL_WINDOW_SEC . ' SECOND, 1, fails + 1),
                window_start = IF(fails = 1, NOW(), window_start),
                last_mac     = VALUES(last_mac)'
-        )->execute([client_ip(), substr((string)preg_replace('/[^0-9a-f]/', '', (string)($_SERVER['HTTP_X_DEVICE_MAC'] ?? '')), 0, 12)]);
+        )->execute([$key, substr((string)preg_replace('/[^0-9a-f]/', '', $mac), 0, 12)]);
         $st = $pdo->prepare(
             'SELECT fails, ' . AUTH_FAIL_WINDOW_SEC . ' - TIMESTAMPDIFF(SECOND, window_start, NOW()) AS wait_sec
                FROM ed_auth_fail WHERE ip = ?'
         );
-        $st->execute([client_ip()]);
+        $st->execute([$key]);
         $r = $st->fetch();
         $pdo->exec('DELETE FROM ed_auth_fail WHERE window_start < NOW() - INTERVAL 30 DAY LIMIT 100');
     } catch (Throwable $e) {
-        $r = null;   // DB without migration 017: refuse, but without a limit
+        return null;
     }
-    if ($r && (int)$r['fails'] > AUTH_FAIL_MAX) {
-        header('Retry-After: ' . max(1, (int)$r['wait_sec']));
-        json_response(429, ['ok' => false, 'error' => 'too_many_attempts']);
-    }
-    json_response($code, ['ok' => false, 'error' => $error]);
+    return $r ? ['fails' => (int)$r['fails'], 'wait_sec' => max(1, (int)$r['wait_sec'])] : null;
 }
 
 /* ---------- Browser sessions ---------- */

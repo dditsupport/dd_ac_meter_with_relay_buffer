@@ -4,7 +4,7 @@
 //
 // The Android app uses this to gate BLE access: an unregistered device is
 // open (so new units can be provisioned), while a registered device requires
-// the user to be logged in and to enter the correct PIN. Only a boolean is
+// its PIN (checked by ble_unlock.php; no login needed). Only a boolean is
 // exposed — no PIN, owner, or readings.
 
 declare(strict_types=1);
