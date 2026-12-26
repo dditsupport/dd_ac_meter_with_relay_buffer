@@ -50,7 +50,7 @@ function create_first_admin(PDO $pdo, string $u, #[\SensitiveParameter] string $
 <title>AC Energy Meter — first-run setup</title>
 <meta name="theme-color" content="#f6fbf2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101510" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/dashboard/assets/style.css?v=9">
+<link rel="stylesheet" href="/dashboard/assets/style.css?v=10">
 </head><body class="auth">
 <form method="post" class="card login">
   <h1>First-run setup</h1>

@@ -32,3 +32,5 @@ meter_sessions/
 android/**/local.properties
 android/**/.gradle/
 android/**/build/
+# The built app is uploaded to the site by hand (backend/README.md)
+*.apk

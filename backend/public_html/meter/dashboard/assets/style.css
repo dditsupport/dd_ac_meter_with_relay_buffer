@@ -395,6 +395,9 @@ body.auth { display: flex; align-items: center; justify-content: center; min-hei
 .card.login label { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.9rem; font-size: 0.85rem; font-weight: 500; color: var(--on-surface-variant); }
 .card.login input { width: 100%; }
 .card.login button { width: 100%; padding: 0.7rem; font-size: 1rem; margin-top: 0.35rem; }
+.card.login .app-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem; margin-top: 1.1rem; font-size: 0.9rem; font-weight: 500; }
+.card.login .app-link .ic { width: 16px; height: 16px; }
+.card.login .app-link small { flex: 0 0 100%; text-align: center; font-weight: 400; color: var(--on-surface-variant); }
 
 /* Empty-state */
 .empty { text-align: center; color: var(--on-surface-variant); padding: 2rem; }

@@ -118,7 +118,9 @@ empty on purpose: each device is given its own site's Wi-Fi from the Android app
 
 At each site:
 
-1. Power on the device.
+1. Power on the device. If the phone doesn't have the app yet, open
+   <https://ac.aromen.biz/> on it and tap **Download Android app** (no sign-in
+   needed).
 2. In the app, find the device by Bluetooth and open it with its PIN (a new
    device has the default PIN). No sign-in is needed for this; the first time on
    each phone needs internet, to check the PIN.

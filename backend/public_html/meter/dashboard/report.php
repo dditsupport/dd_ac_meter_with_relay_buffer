@@ -59,7 +59,7 @@ $month_ist = date('Y-m');
 <title>AC Energy Meter — reports</title>
 <meta name="theme-color" content="#f6fbf2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101510" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/dashboard/assets/style.css?v=9">
+<link rel="stylesheet" href="/dashboard/assets/style.css?v=10">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 <script src="/dashboard/assets/theme.js?v=1"></script>
 <style>
@@ -81,6 +81,7 @@ $month_ist = date('Y-m');
     <?php if (!empty($user['is_admin'])): ?>
       <a href="/admin/"><?= ui_icon('shield') ?>Admin</a>
     <?php endif; ?>
+    <?= ui_app_link('Android app') ?>
     <a href="/api/logout.php"><?= ui_icon('logout') ?>Sign out</a>
   </div>
 </header>

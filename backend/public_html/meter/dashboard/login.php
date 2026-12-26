@@ -32,7 +32,7 @@ function try_password_login(string $u, #[\SensitiveParameter] string $p): ?strin
 <title>AC Energy Meter — sign in</title>
 <meta name="theme-color" content="#f6fbf2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101510" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/dashboard/assets/style.css?v=9">
+<link rel="stylesheet" href="/dashboard/assets/style.css?v=10">
 </head><body class="auth">
 <form method="post" class="card login">
   <div class="logo"><?= ui_icon('bolt') ?></div>
@@ -45,5 +45,6 @@ function try_password_login(string $u, #[\SensitiveParameter] string $p): ?strin
     <input name="password" type="password" autocomplete="current-password" required>
   </label>
   <button type="submit">Sign in</button>
+  <?= ui_app_link('Download Android app', true) ?>
 </form>
 </body></html>

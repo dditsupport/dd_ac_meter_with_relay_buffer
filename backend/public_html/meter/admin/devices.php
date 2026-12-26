@@ -75,7 +75,7 @@ $locations = $pdo->query(
 <title>AC Energy Meter — devices</title>
 <meta name="theme-color" content="#f6fbf2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101510" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/dashboard/assets/style.css?v=9">
+<link rel="stylesheet" href="/dashboard/assets/style.css?v=10">
 <style>
   /* Devices as compact 2-line cards — everything fits the viewport width by
      wrapping, so there is no left/right scrolling. */
@@ -129,6 +129,7 @@ $locations = $pdo->query(
   <div class="user">
     <a href="/admin/"><?= ui_icon('shield') ?>Overview</a>
     <a href="/admin/users.php"><?= ui_icon('users') ?>Users</a>
+    <?= ui_app_link('Android app') ?>
     <a href="/api/logout.php"><?= ui_icon('logout') ?>Sign out</a>
   </div>
 </header>
