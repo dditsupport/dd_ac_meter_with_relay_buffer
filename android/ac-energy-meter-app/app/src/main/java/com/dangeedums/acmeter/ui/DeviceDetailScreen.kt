@@ -53,7 +53,6 @@ fun DeviceDetailScreen(
     onBack: () -> Unit,
     onConfigureWifi: () -> Unit,
     onConfigureServer: () -> Unit,
-    onGoToCloud: () -> Unit = {},
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     var showClaim by remember { mutableStateOf(false) }
@@ -143,7 +142,6 @@ fun DeviceDetailScreen(
                 ui          = ui,
                 onSubmitPin = { vm.submitPin(it) },
                 onRetry     = { vm.runAccessGate() },
-                onGoToCloud = onGoToCloud,
             )
             return@Column
         }
@@ -196,7 +194,6 @@ private fun AccessGateCard(
     ui: DeviceDetailUi,
     onSubmitPin: (String) -> Unit,
     onRetry: () -> Unit,
-    onGoToCloud: () -> Unit,
 ) {
     Card(elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
         Column(
@@ -221,32 +218,23 @@ private fun AccessGateCard(
                     )
                     OutlinedTextField(
                         value = pin,
-                        onValueChange = { pin = it.filter(Char::isDigit).take(8) },
+                        onValueChange = { pin = it.filter(Char::isDigit).take(6) },
                         label = { Text("PIN") },
                         singleLine = true,
-                        isError = ui.pinError,
+                        isError = ui.pinError != null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (ui.pinError) {
-                        Text("Incorrect PIN. Try again.",
+                    ui.pinError?.let {
+                        Text(it,
                              color = MaterialTheme.colorScheme.error,
                              style = MaterialTheme.typography.bodySmall)
                     }
                     Button(
                         onClick = { onSubmitPin(pin) },
-                        enabled = pin.isNotBlank(),
+                        enabled = pin.length == 6 && !ui.pinChecking,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Unlock") }
-                }
-                AccessState.NeedLogin -> {
-                    Text("Sign in required", style = MaterialTheme.typography.titleMedium)
-                    Text(ui.accessMessage,
-                         style = MaterialTheme.typography.bodySmall,
-                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = onGoToCloud, modifier = Modifier.fillMaxWidth()) {
-                        Text("Go to Cloud sign-in")
-                    }
+                    ) { Text(if (ui.pinChecking) "Checking…" else "Unlock") }
                 }
                 AccessState.Denied -> {
                     Text("Access denied", style = MaterialTheme.typography.titleMedium)

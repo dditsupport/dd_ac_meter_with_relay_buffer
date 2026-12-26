@@ -79,6 +79,17 @@ data class BleRegisteredResponse(
     val error: String? = null,
 )
 
+/* ---------- ble_unlock.php ---------- */
+
+@Serializable
+data class BleUnlockResponse(
+    val ok: Boolean,
+    val unlocked: Boolean = false,
+    val error: String? = null,
+    /** With error "too_many_attempts": seconds until the next try is allowed. */
+    val retry_after_sec: Int = 0,
+)
+
 /* ---------- readings.php ---------- */
 
 @Serializable

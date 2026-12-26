@@ -38,16 +38,15 @@ enum class SyncStage  { Idle, Reading, Forwarding, Acking, Done, Failed }
 enum class ClaimStage { Idle, Submitting, Done, Conflict, Failed }
 
 /**
- * BLE access gate (server-issued PIN). Until the device is [Unlocked], the
+ * BLE access gate (PIN set on the server). Until the device is [Unlocked], the
  * detail screen does not connect over BLE.
  *   Checking  - deciding whether a PIN is needed
- *   NeedPin   - registered + we hold the PIN: prompt for it
- *   NeedLogin - registered but not signed in: ask the user to log in
- *   Denied     - registered to someone else / can't verify
+ *   NeedPin    - registered: ask for its PIN (no cloud login needed)
+ *   Denied     - can't connect / can't verify
  *   AuthFailed - the BLE HMAC handshake (preshared key) was rejected
  *   Unlocked   - open (unregistered) or PIN accepted -> connect proceeds
  */
-enum class AccessState { Checking, NeedPin, NeedLogin, Denied, AuthFailed, Unlocked }
+enum class AccessState { Checking, NeedPin, Denied, AuthFailed, Unlocked }
 
 data class DeviceDetailUi(
     val connState: ConnState = ConnState.Idle,
@@ -65,7 +64,9 @@ data class DeviceDetailUi(
     val claimMessage: String = "",
     val access: AccessState = AccessState.Checking,
     val accessMessage: String = "",
-    val pinError: Boolean = false,
+    /** Why the last PIN was not accepted, or null. */
+    val pinError: String? = null,
+    val pinChecking: Boolean = false,
 )
 
 class DeviceDetailViewModel(
@@ -108,7 +109,8 @@ class DeviceDetailViewModel(
     fun connect() {
         if (_ui.value.connState == ConnState.Connecting) return
         _ui.value = _ui.value.copy(
-            access = AccessState.Checking, accessMessage = "", pinError = false,
+            access = AccessState.Checking, accessMessage = "", pinError = null,
+            pinChecking = false,
             connState = ConnState.Connecting, error = null,
         )
         viewModelScope.launch {
@@ -149,35 +151,56 @@ class DeviceDetailViewModel(
                 else -> {
                     val registered = runCatching { cloud.bleRegistered(id) }.getOrNull()
                     when {
-                        registered == null ->
+                        registered == null || !registered.ok ->
                             lockAndDisconnect(AccessState.Denied,
                                 "Couldn't verify this device. Check your connection and retry.")
                         !registered.registered ->
                             proceedUnlocked(id, info)   // unregistered -> open (provisioning)
-                        !session.isLoggedIn() ->
-                            lockAndDisconnect(AccessState.NeedLogin,
-                                "This meter is registered. Sign in on the Cloud tab to access it over Bluetooth.")
                         else ->
-                            lockAndDisconnect(AccessState.Denied,
-                                "This meter is registered to another account. Ask an admin for access.")
+                            _ui.value = _ui.value.copy(access = AccessState.NeedPin)
                     }
                 }
             }
         }
     }
 
-    /** Validate a PIN entered by the user against the cached server PIN. */
+    /**
+     * Check a typed PIN with the server, so a PIN the admin changed takes effect
+     * at once. Without a usable answer (no internet, server error) fall back to
+     * the PIN this phone already knows, if any.
+     */
     fun submitPin(entered: String) {
         val id   = pendingId ?: return
         val info = pendingInfo ?: return
+        if (_ui.value.pinChecking) return
+        val pin = entered.trim()
+        _ui.value = _ui.value.copy(pinChecking = true, pinError = null)
         viewModelScope.launch {
-            val expected = blePinStore.get(id)
-            if (expected != null && entered.trim() == expected) {
-                proceedUnlocked(id, info)
-            } else {
-                _ui.value = _ui.value.copy(pinError = true)
+            val resp = runCatching { cloud.bleUnlock(id, pin) }.getOrNull()
+            val known = blePinStore.get(id)
+            when {
+                resp?.ok == true && resp.unlocked -> {
+                    runCatching { blePinStore.put(id, pin) }
+                    proceedUnlocked(id, info)
+                }
+                resp?.ok == true -> {
+                    // Forget a saved PIN only if it is the one just refused.
+                    if (known == pin) runCatching { blePinStore.remove(id) }
+                    pinRefused("Incorrect PIN. Try again.")
+                }
+                resp?.error == "too_many_attempts" ->
+                    pinRefused("Too many tries. Wait ${(resp.retry_after_sec + 59) / 60} min, then try again.")
+                known == null ->
+                    pinRefused("Can't check the PIN right now. The first time on this phone needs " +
+                        "internet. Check your connection and try again.")
+                known == pin -> proceedUnlocked(id, info)
+                else -> pinRefused("Incorrect PIN. Try again.")
             }
         }
+    }
+
+    private fun pinRefused(message: String) {
+        _ui.value = _ui.value.copy(pinError = message, pinChecking = false)
     }
 
     /** Gate passed: surface device info and start the normal live observers. */
@@ -185,7 +208,7 @@ class DeviceDetailViewModel(
         unlockRegistry.unlock(id)
         _ui.value = _ui.value.copy(
             access = AccessState.Unlocked, connState = ConnState.Connected,
-            info = info, pinError = false, error = null,
+            info = info, pinError = null, pinChecking = false, error = null,
         )
         // Cache the canonical device_id (and cloud friendly name, if signed in)
         // onto the saved-device entry so "My devices" can show the friendly name

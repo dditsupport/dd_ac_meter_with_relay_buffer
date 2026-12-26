@@ -13,8 +13,8 @@ android {
         applicationId = "com.dangeedums.acmeter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         // Static preshared key for the BLE access handshake. MUST match
         // BLE_PSK in the firmware's config.h. Never sent over BLE (only the

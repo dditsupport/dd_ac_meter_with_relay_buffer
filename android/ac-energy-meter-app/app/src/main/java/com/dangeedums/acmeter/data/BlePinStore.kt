@@ -9,9 +9,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * Caches the per-device BLE access PINs the user is authorised for, downloaded
- * from the server at cloud login. The BLE access gate validates entered PINs
- * against this map locally, so it keeps working offline. Cleared on logout.
+ * Caches per-device BLE access PINs: those downloaded at cloud login, and those
+ * typed on this phone and accepted by the server. The BLE access gate falls back
+ * to this map when the server can't be reached. Cleared on logout.
  *
  * Keyed by canonical device_id (e.g. "meter-475b78"); value is the PIN string.
  */
@@ -32,6 +32,16 @@ class BlePinStore(private val store: DataStore<Preferences>) {
 
     /** PIN for a device_id, or null if unknown / not authorised. */
     suspend fun get(deviceId: String): String? = read()[deviceId.lowercase()]
+
+    /** Remember a PIN the server just accepted. */
+    suspend fun put(deviceId: String, pin: String) {
+        setAll(read() + (deviceId.lowercase() to pin))
+    }
+
+    /** Forget a PIN the server no longer accepts. */
+    suspend fun remove(deviceId: String) {
+        setAll(read() - deviceId.lowercase())
+    }
 
     suspend fun clear() {
         store.edit { it.remove(key) }
