@@ -91,6 +91,7 @@ backend/
        ├── api/                 <- ingest.php, login.php, readings.php, ...
        ├── dashboard/
        ├── admin/
+       ├── app/                 <- ac-energy-meter.apk (upload by hand, see step 7)
        └── bootstrap.php
    ```
 
@@ -121,6 +122,14 @@ backend/
    `config.h`) is `http://ac.aromen.biz` or push a different value via
    BLE. Power on the ESP32; within ~30 s its heartbeat POST lands and
    the device auto-registers. Then Admin → Devices to bind it to a user.
+
+7. **Android app download** — build the app in Android Studio, rename the APK
+   to `ac-energy-meter.apk` and upload it to `app/` (keep the `.htaccess` there).
+   "Download Android app" then appears on the sign-in page, open to anyone, and
+   in the menu of the signed-in pages; without the file no link is shown. For a
+   new version, raise `versionCode` and upload over the old file. Always build on
+   the same PC, or copy its signing key (`~/.android/debug.keystore` for debug
+   builds): phones refuse an update signed with a different key.
 
 ## Routes
 

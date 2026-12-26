@@ -20,6 +20,7 @@ const UI_ICONS = [
     'users'    => '<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1"/><path d="M16 4.13a4 4 0 0 1 0 7.75M22 21v-1a6 6 0 0 0-4-5.65"/>',
     'device'   => '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>',
     'relay'    => '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>',
+    'download' => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
     'logout'   => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
 ];
 
@@ -29,4 +30,19 @@ function ui_icon(string $name, string $class = 'ic'): string {
     return '<svg class="' . htmlspecialchars($class, ENT_QUOTES) . '" viewBox="0 0 24 24" fill="none" '
          . 'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
          . 'aria-hidden="true" focusable="false">' . $body . '</svg>';
+}
+
+/**
+ * Download link for the Android app, or '' while no APK has been uploaded to
+ * /app/. The file's time in the address stops phones reusing an old download.
+ */
+function ui_app_link(string $label, bool $details = false): string {
+    $apk = __DIR__ . '/../app/ac-energy-meter.apk';
+    if (!is_file($apk)) return '';
+    $time = (int)filemtime($apk);
+    $info = $details
+        ? '<small>' . number_format(filesize($apk) / 1048576, 1) . ' MB · ' . date('j M Y', $time) . '</small>'
+        : '';
+    return '<a class="app-link" href="/app/ac-energy-meter.apk?v=' . $time . '" download>'
+         . ui_icon('download') . htmlspecialchars($label, ENT_QUOTES) . $info . '</a>';
 }

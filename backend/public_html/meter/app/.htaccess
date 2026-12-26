@@ -1,0 +1,3 @@
+# The Android app (ac-energy-meter.apk) is uploaded here by hand; it is not in
+# git. With this file type, phones offer to install the download.
+AddType application/vnd.android.package-archive .apk

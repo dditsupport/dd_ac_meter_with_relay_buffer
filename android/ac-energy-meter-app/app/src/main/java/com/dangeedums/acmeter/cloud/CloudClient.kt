@@ -106,15 +106,18 @@ class CloudClient(
     }
 
     suspend fun logout(): Boolean {
-        val resp: HttpResponse = http.post("$baseUrl/api/logout.php") {
-            header("Accept", "application/json")
+        try {
+            val resp: HttpResponse = http.post("$baseUrl/api/logout.php") {
+                header("Accept", "application/json")
+            }
+            return resp.status.value in 200..299
+        } finally {
+            // Clear the local cookie storage and CSRF token even if the server
+            // request failed (offline logout). Otherwise the session cookie
+            // keeps getting sent on every subsequent call.
+            cookieStorage.clear()
+            csrf = ""
         }
-        // Clear the local cookie storage and CSRF token even if the server
-        // request failed (offline logout). Otherwise the dead session cookie
-        // keeps getting sent on every subsequent call.
-        cookieStorage.clear()
-        csrf = ""
-        return resp.status.value in 200..299
     }
 
     suspend fun devices(): DevicesResponse =

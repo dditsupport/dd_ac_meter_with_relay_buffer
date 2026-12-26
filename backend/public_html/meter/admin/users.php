@@ -16,13 +16,14 @@ $rows = $pdo->query(
 <title>AC Energy Meter — users</title>
 <meta name="theme-color" content="#f6fbf2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101510" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/dashboard/assets/style.css?v=9">
+<link rel="stylesheet" href="/dashboard/assets/style.css?v=10">
 </head><body>
 <header class="topbar">
   <div class="brand"><span class="logo"><?= ui_icon('shield') ?></span>Admin <small>users</small></div>
   <div class="user">
     <a href="/admin/"><?= ui_icon('shield') ?>Overview</a>
     <a href="/admin/devices.php"><?= ui_icon('device') ?>Devices</a>
+    <?= ui_app_link('Android app') ?>
     <a href="/api/logout.php"><?= ui_icon('logout') ?>Sign out</a>
   </div>
 </header>
