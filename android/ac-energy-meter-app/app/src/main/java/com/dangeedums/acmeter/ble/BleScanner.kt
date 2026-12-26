@@ -82,9 +82,7 @@ class BleScanner(private val context: Context) {
                 } catch (_: SecurityException) {
                     null
                 }
-                if (name.isNullOrBlank() || !name.startsWith("Meter-", ignoreCase = true)) {
-                    // Service-UUID match is enough; keep the address but synthesize a name.
-                }
+                // Service-UUID match is enough; without a name, synthesize one.
                 val effectiveName = name?.takeIf { it.isNotBlank() }
                     ?: "Meter (${result.device.address.takeLast(5)})"
                 val key = result.device.address

@@ -1,12 +1,11 @@
+// Property names match the server's JSON keys.
+@file:Suppress("PropertyName")
+
 package com.dangeedums.acmeter.cloud
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /* ---------- login.php ---------- */
-
-@Serializable
-data class LoginRequest(val username: String, val password: String)
 
 @Serializable
 data class LoginResponse(
