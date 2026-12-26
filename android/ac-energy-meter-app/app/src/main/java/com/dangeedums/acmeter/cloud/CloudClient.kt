@@ -7,7 +7,6 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -47,8 +46,6 @@ class CloudClient(
     fun setBaseUrl(url: String) {
         baseUrl = url.trimEnd('/')
     }
-
-    fun setCsrf(token: String) { csrf = token }
 
     private val http = HttpClient(CIO) {
         install(ContentNegotiation) { json(json) }
@@ -160,10 +157,9 @@ class CloudClient(
     }
 
     /**
-     * @param aggregate one of "raw", "hourly", "daily", "monthly"
-     * @param fromIso optional ISO-8601 local time (omit for endpoint default)
-     */
-    /**
+     * `aggregate` is one of "raw", "hourly", "daily", "monthly"; `fromIso` and
+     * `toIso` are ISO-8601 local times (omit for the endpoint default).
+     *
      * [channel] is the 1-based PZEM meter. A multi-meter device stores each
      * meter under the same device_id, and they are separate cumulative
      * counters — so a query must name one, or the kWh totals are meaningless.
@@ -206,11 +202,5 @@ class CloudClient(
             setBody(payload)
         }
         return resp.body()
-    }
-
-    /** Drop the persistent cookie store + in-memory CSRF. Used on logout. */
-    suspend fun clearCookies() {
-        cookieStorage.clear()
-        csrf = ""
     }
 }
